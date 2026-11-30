@@ -1,7 +1,15 @@
-import { RotateCcw, X } from 'lucide-react'
-import { AI_MODE_META } from '../ai/provider.js'
+import { ExternalLink, RotateCcw, X } from 'lucide-react'
+import { AI_MODE_META, PROVIDERS, providerReady } from '../ai/provider.js'
+import { AGENTS } from '../config/agents.js'
 
 export default function SettingsPanel({ config, onUpdate, onReset, onClose }) {
+  const mode = config.mode
+  const account = config.providers?.[mode] ?? {}
+  const meta = PROVIDERS[mode]
+
+  const patchAccount = (patch) =>
+    onUpdate({ providers: { [mode]: { ...(config.providers?.[mode] ?? {}), ...patch } } })
+
   return (
     <section className="panel sheet-panel" aria-label="设置">
       <header className="panel-head">
@@ -9,7 +17,7 @@ export default function SettingsPanel({ config, onUpdate, onReset, onClose }) {
           <span className="panel-dot" aria-hidden="true" />
           <div>
             <h2>设置</h2>
-            <p>AI 接口 · 渲染 · 本地存储</p>
+            <p>大模型接入 · 住客引擎 · 本地存储</p>
           </div>
         </div>
         <button type="button" className="icon-btn" onClick={onClose} aria-label="关闭设置面板">
@@ -20,27 +28,29 @@ export default function SettingsPanel({ config, onUpdate, onReset, onClose }) {
       <div className="settings-body">
         <fieldset className="field-group">
           <legend>AI 模式</legend>
-          <div className="mode-switch" role="radiogroup" aria-label="AI 模式">
-            {Object.values(AI_MODE_META).map((mode) => (
+          <div className="mode-grid" role="radiogroup" aria-label="AI 模式">
+            {Object.values(AI_MODE_META).map((item) => (
               <button
-                key={mode.id}
+                key={item.id}
                 type="button"
                 role="radio"
-                aria-checked={config.mode === mode.id}
-                className={`mode-option ${config.mode === mode.id ? 'is-selected' : ''}`}
-                onClick={() => onUpdate({ mode: mode.id })}
+                aria-checked={mode === item.id}
+                className={`mode-option ${mode === item.id ? 'is-selected' : ''}`}
+                onClick={() => onUpdate({ mode: item.id })}
               >
-                <strong>{mode.label}</strong>
-                <span>{mode.hint}</span>
+                <strong>{item.label}</strong>
+                <span>{item.hint}</span>
               </button>
             ))}
           </div>
         </fieldset>
 
-        {config.mode === 'custom' && (
+        {mode !== 'demo' && (
           <>
             <div className="field">
-              <label htmlFor="ai-base-url">接口地址（OpenAI 兼容）</label>
+              <label htmlFor="ai-base-url">
+                接口地址{meta?.short ? `（${meta.short}）` : ''}
+              </label>
               <input
                 id="ai-base-url"
                 type="url"
@@ -48,9 +58,9 @@ export default function SettingsPanel({ config, onUpdate, onReset, onClose }) {
                 autoCapitalize="none"
                 autoCorrect="off"
                 spellCheck={false}
-                value={config.baseUrl}
-                onChange={(event) => onUpdate({ baseUrl: event.target.value })}
-                placeholder="http://localhost:11434/v1"
+                value={account.baseUrl ?? ''}
+                onChange={(event) => patchAccount({ baseUrl: event.target.value })}
+                placeholder={meta?.baseUrl}
               />
               <p className="field-hint">会请求 <code>{'{baseUrl}'}/chat/completions</code></p>
             </div>
@@ -63,45 +73,95 @@ export default function SettingsPanel({ config, onUpdate, onReset, onClose }) {
                 autoCapitalize="none"
                 autoCorrect="off"
                 spellCheck={false}
-                value={config.model}
-                onChange={(event) => onUpdate({ model: event.target.value })}
-                placeholder="llama3.2"
+                value={account.model ?? ''}
+                onChange={(event) => patchAccount({ model: event.target.value })}
+                placeholder={meta?.model}
               />
+              {meta?.modelHint && <p className="field-hint">{meta.modelHint}</p>}
             </div>
 
             <div className="field">
-              <label htmlFor="ai-key">API Key（可选）</label>
+              <label htmlFor="ai-key">API Key</label>
               <input
                 id="ai-key"
                 type="password"
                 autoCapitalize="none"
                 autoCorrect="off"
                 spellCheck={false}
-                value={config.apiKey}
-                onChange={(event) => onUpdate({ apiKey: event.target.value })}
-                placeholder="sk-…（仅保存在本机浏览器）"
+                value={account.apiKey ?? ''}
+                onChange={(event) => patchAccount({ apiKey: event.target.value })}
+                placeholder={mode === 'custom' ? '本地模型通常留空' : 'sk-… / Ark API Key'}
               />
-              <p className="field-hint">密钥写在浏览器 localStorage，不会提交到仓库，也不会外发。</p>
+              <p className="field-hint">
+                {meta?.keyHint}
+                {meta?.keyUrl && (
+                  <>
+                    {' '}
+                    <a href={meta.keyUrl} target="_blank" rel="noreferrer" className="field-link">
+                      获取 <ExternalLink size={11} />
+                    </a>
+                  </>
+                )}
+              </p>
+              <p className="field-hint">密钥只存在这台设备的 browser localStorage，不会提交到仓库。</p>
             </div>
 
             <div className="field">
-              <label htmlFor="ai-system">系统提示词</label>
+              <label htmlFor="ai-temp">温度（{Number(config.temperature).toFixed(2)}）</label>
+              <input
+                id="ai-temp"
+                type="range"
+                min="0.1"
+                max="1.2"
+                step="0.05"
+                value={config.temperature}
+                onChange={(event) => onUpdate({ temperature: Number(event.target.value) })}
+              />
+            </div>
+
+            <div className="field">
+              <label htmlFor="ai-system">默认人设（星域核心用）</label>
               <textarea
                 id="ai-system"
                 rows={3}
                 value={config.systemPrompt}
                 onChange={(event) => onUpdate({ systemPrompt: event.target.value })}
               />
+              <p className="field-hint">点小窝里某位住客时，会改用他自己的人设，不用这一条。</p>
             </div>
           </>
         )}
+
+        <fieldset className="field-group">
+          <legend>住客引擎绑定</legend>
+          <ul className="engine-list">
+            {AGENTS.map((agent) => {
+              const ready = providerReady(config, agent.engine)
+              return (
+                <li key={agent.id}>
+                  <span className="engine-dot" style={{ background: agent.color }} aria-hidden="true" />
+                  <span className="engine-name">{agent.name}</span>
+                  <span className="engine-room">{agent.room}</span>
+                  <span className="engine-tag">{PROVIDERS[agent.engine]?.short ?? agent.engine}</span>
+                  <span className={`engine-state ${ready ? 'is-ready' : ''}`}>
+                    {ready ? '已配置' : '缺 Key'}
+                  </span>
+                </li>
+              )
+            })}
+          </ul>
+          <p className="field-hint">
+            豆包走豆包（火山方舟），语气更柔和；GPT 走 OpenAI，更偏推理。想对调改 `src/config/agents.js` 里的
+            `engine` 字段即可。
+          </p>
+        </fieldset>
 
         <div className="settings-actions">
           <button type="button" className="ghost-btn" onClick={onReset}>
             <RotateCcw size={15} />
             恢复默认配置
           </button>
-          <span className="settings-version">DreHood v0.1 · React + Three.js</span>
+          <span className="settings-version">DreHood v0.2 · React + Three.js</span>
         </div>
       </div>
     </section>

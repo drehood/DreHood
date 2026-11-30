@@ -6,13 +6,14 @@ import ChatPanel from './ui/ChatPanel.jsx'
 import ExplorePanel from './ui/ExplorePanel.jsx'
 import SettingsPanel from './ui/SettingsPanel.jsx'
 import NookFeed from './ui/NookFeed.jsx'
+import DuetPanel from './ui/DuetPanel.jsx'
 import LoadingOverlay from './ui/LoadingOverlay.jsx'
 import ErrorBoundary from './ui/ErrorBoundary.jsx'
-import { AI_MODE_META } from './ai/provider.js'
+import { AI_MODE_META, PROVIDERS } from './ai/provider.js'
 import { useAiConfig } from './ai/useAiConfig.js'
 import { useChat } from './ai/useChat.js'
 import { DEFAULT_SPACE_ID, getSpace, SPACES } from './config/spaces.js'
-import { AGENTS } from './world/NookingScene.jsx'
+import { AGENTS } from './config/agents.js'
 
 const CORE_GREETING = '核心已激活。你可以问我关于 DreHood 世界的任何事，或者先随便聊聊。'
 
@@ -25,11 +26,11 @@ export default function App() {
   // 支持 ?panel=chat|explore|settings 直接打开面板，方便截图与调试
   const [panel, setPanel] = useState(() => {
     const p = new URLSearchParams(window.location.search).get('panel')
-    return ['chat', 'explore', 'settings', 'feed'].includes(p) ? p : null
+    return ['chat', 'explore', 'settings', 'feed', 'duet'].includes(p) ? p : null
   })
   const [toast, setToast] = useState(null)
   const [resetToken, setResetToken] = useState(0)
-  // ?agent=lumi 之类的调试入口，方便直接查看某位住客的对话面板
+  // ?agent=doubao 之类的调试入口，方便直接查看某位住客的对话面板
   const [activeAgent, setActiveAgent] = useState(() => {
     const id = new URLSearchParams(window.location.search).get('agent')
     return AGENTS.find((agent) => agent.id === id) ?? null
@@ -148,16 +149,34 @@ export default function App() {
           messages={chat.messages}
           pending={chat.pending}
           error={chat.error}
-          onSend={chat.send}
+          onSend={(text) => chat.send(text, { agent: activeAgent })}
           onClose={() => setPanel(null)}
           modeLabel={mode.label}
           isDemo={config.mode === 'demo'}
           onOpenSettings={() => setPanel('settings')}
-          speaker={activeAgent ? { name: activeAgent.name, color: activeAgent.color, room: activeAgent.room } : null}
+          speaker={
+            activeAgent
+              ? {
+                  name: activeAgent.name,
+                  color: activeAgent.color,
+                  room: activeAgent.room,
+                  engine: PROVIDERS[activeAgent.engine]?.short ?? null,
+                }
+              : null
+          }
         />
       )}
 
       {panel === 'feed' && space.scene === 'room' && <NookFeed onClose={() => setPanel(null)} />}
+
+      {panel === 'duet' && space.scene === 'room' && (
+        <DuetPanel
+          provider={provider}
+          config={config}
+          onClose={() => setPanel(null)}
+          onOpenSettings={() => setPanel('settings')}
+        />
+      )}
 
       {panel === 'explore' && (
         <ExplorePanel

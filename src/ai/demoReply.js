@@ -14,10 +14,14 @@ const SUGGESTIONS = [
 
 const pick = (list, seed) => list[Math.abs(seed) % list.length]
 
-export function buildDemoReply(messages = []) {
+export function buildDemoReply(messages = [], agent = null) {
   const lastUser = [...messages].reverse().find((m) => m.role === 'user')?.content ?? ''
   const text = lastUser.toLowerCase()
   const seed = lastUser.length
+
+  const voice = agent?.demoLines?.length
+    ? pick(agent.demoLines, seed + (agent.phase ?? 0))
+    : null
 
   let body
 
@@ -38,9 +42,15 @@ export function buildDemoReply(messages = []) {
   } else if (/(3d|three|性能|卡|流畅)/.test(text)) {
     body =
       '渲染用 Three.js + React Three Fiber，像素比上限压到 1.75，星星和粒子都用了加法混合的点材质，就是为了让 iPad 上也能稳住帧率。'
+  } else if (voice) {
+    body = `${voice}（你刚说的「${lastUser.slice(0, 24)}」我记下了。）`
   } else {
     body = `收到：「${lastUser.slice(0, 40)}」。${pick(WORLD_FACTS, seed)}`
   }
 
-  return `${body}\n\n（演示模式：这条回复由本地规则生成，未连接任何真实模型。）`
+  const note = agent?.name
+    ? `（演示模式：${agent.name} 的回复由本地规则生成，未连接真实模型。）`
+    : '（演示模式：这条回复由本地规则生成，未连接任何真实模型。）'
+
+  return `${body}\n\n${note}`
 }

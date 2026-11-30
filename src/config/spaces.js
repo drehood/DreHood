@@ -7,7 +7,7 @@ export const SPACES = [
     name: '小窝',
     subtitle: 'Cozy House · AI 住客之家',
     description:
-      '一间亮着灯的剖面小屋，五个房间、四位 AI 住客各自住着。点住客的名字就能和他说话。',
+      '一间亮着灯的剖面小屋，五个房间、两位 AI 住客住着：豆包在客厅，GPT 在书房。点他们就能说话。',
     accent: '#ffb066',
     accentSoft: 'rgba(255, 176, 102, 0.14)',
     accentGlow: 'rgba(255, 176, 102, 0.42)',

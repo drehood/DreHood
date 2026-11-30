@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Activity, X } from 'lucide-react'
-import { AGENTS } from '../world/NookingScene.jsx'
+import { AGENTS } from '../config/agents.js'
 
 // 住客的“日常”模板。全部在本地生成，不涉及任何真实在线状态。
 const TEMPLATES = [

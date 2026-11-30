@@ -55,7 +55,11 @@ export default function ChatPanel({
           <div>
             <h2>{speaker ? speaker.name : 'AI 对话'}</h2>
             <p>
-              {speaker ? `${speaker.room} · ${isDemo ? '本地模拟' : modeLabel}` : isDemo ? '演示模式 · 本地模拟回复' : `${modeLabel} · 已连接自定义接口`}
+              {speaker
+                ? `${speaker.room} · ${isDemo ? '本地模拟' : speaker.engine ? `${speaker.engine} 模型` : modeLabel}`
+                : isDemo
+                  ? '演示模式 · 本地模拟回复'
+                  : `${modeLabel} · 已接入真实模型`}
             </p>
           </div>
         </div>

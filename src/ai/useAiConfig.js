@@ -3,12 +3,29 @@ import { createProvider, DEFAULT_CONFIG } from './provider.js'
 
 const STORAGE_KEY = 'drehood.ai.config'
 
+const mergeConfig = (base, patch) => ({
+  ...base,
+  ...patch,
+  providers: {
+    ...base.providers,
+    ...(patch?.providers ?? {}),
+    ...(patch?.providers
+      ? Object.fromEntries(
+          Object.entries(patch.providers).map(([key, value]) => [
+            key,
+            { ...(base.providers?.[key] ?? {}), ...value },
+          ]),
+        )
+      : {}),
+  },
+})
+
 function loadConfig() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY)
     if (!raw) return DEFAULT_CONFIG
     const parsed = JSON.parse(raw)
-    return { ...DEFAULT_CONFIG, ...parsed }
+    return mergeConfig(DEFAULT_CONFIG, parsed)
   } catch {
     return DEFAULT_CONFIG
   }
@@ -27,7 +44,7 @@ export function useAiConfig() {
 
   const update = useCallback((patch) => {
     setConfig((prev) => {
-      const next = { ...prev, ...patch }
+      const next = mergeConfig(prev, patch)
       saveConfig(next)
       return next
     })
@@ -35,7 +52,7 @@ export function useAiConfig() {
 
   const reset = useCallback(() => {
     saveConfig(DEFAULT_CONFIG)
-    setConfig({ ...DEFAULT_CONFIG })
+    setConfig(mergeConfig(DEFAULT_CONFIG, {}))
   }, [])
 
   const provider = useMemo(() => createProvider(config), [config])

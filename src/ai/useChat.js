@@ -14,7 +14,7 @@ export function useChat(provider) {
   }, [])
 
   const send = useCallback(
-    async (rawText) => {
+    async (rawText, options = {}) => {
       const text = String(rawText ?? '').trim()
       if (!text || busy.current) return false
 
@@ -29,6 +29,8 @@ export function useChat(provider) {
       try {
         const reply = await provider.send({
           messages: history.map(({ role, content }) => ({ role, content })),
+          agent: options.agent ?? null,
+          systemPrompt: options.systemPrompt,
         })
         setMessages((prev) => [
           ...prev,

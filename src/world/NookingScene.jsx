@@ -1,6 +1,7 @@
 import { useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
+import { AGENTS } from '../config/agents.js'
 import { createGlowTexture, createLabelTexture } from './textures.js'
 
 // ---------------------------------------------------------------- 布局常量
@@ -33,53 +34,7 @@ const ROOMS = [
   { key: 'bedB', label: '卧室 B', at: [2.45, 1.5] },
 ]
 
-// 四位 AI 住客（本地模拟，不联网，也不是真实的在线智能体）
-export const AGENTS = [
-  {
-    id: 'lumi',
-    name: 'Lumi',
-    color: '#ffa25c',
-    room: '客厅',
-    anchor: [-1.7, 1.5],
-    radius: 0.85,
-    phase: 0.4,
-    tagline: '住在客厅，喜欢把灯一直开着',
-    greeting: '我在客厅这边——灯我留着没关，坐吧。今天想聊点什么？',
-  },
-  {
-    id: 'moss',
-    name: 'Moss',
-    color: '#79d3a4',
-    room: '厨房',
-    anchor: [-2.5, -1.0],
-    radius: 0.7,
-    phase: 2.1,
-    tagline: '住在厨房，负责半夜的加餐',
-    greeting: '厨房有点油烟味，别介意。我刚在煮东西——要不要也来一份？',
-  },
-  {
-    id: 'echo',
-    name: 'Echo',
-    color: '#a98bff',
-    room: '书房',
-    anchor: [0.45, -1.15],
-    radius: 0.65,
-    phase: 3.5,
-    tagline: '住在书房，屏幕永远亮着',
-    greeting: '书房的灯还亮着，我这边刚好有点空。想聊想法，还是想让我帮你理一理？',
-  },
-  {
-    id: 'nova',
-    name: 'Nova',
-    color: '#63d0e8',
-    room: '卧室 B',
-    anchor: [3.0, 1.75],
-    radius: 0.6,
-    phase: 5.2,
-    tagline: '住在里屋，睡得最晚的那位',
-    greeting: '里面这间是我的，安静一点。你要是困了，也可以在这儿歇会儿。',
-  },
-]
+// 四位 AI 住客的档案（配色 / 房间 / 人格）见 src/config/agents.js
 
 // ---------------------------------------------------------------- 小工具
 function Box({ size, position, color, emissive, emissiveIntensity, ...rest }) {
