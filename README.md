@@ -1,0 +1,137 @@
+# DreHood · 3D AI World
+
+一个跑在浏览器里的 3D 虚拟世界：全屏星空场景 + 可交互的中央晶体核心 + 一条前端 AI 对话链路。第一阶段目标是先把「能看、能动、能聊」跑通，并为后续的多空间、多智能体留好架构位。
+
+技术栈全部免费开源：**React 18 + Vite 5 + Three.js + React Three Fiber + Drei + CSS + Lucide**。不依赖任何付费 API、付费数据库或云服务。
+
+---
+
+## 快速开始
+
+```bash
+npm install
+npm run dev      # http://localhost:5173
+npm run build    # 产物输出到 dist/
+npm run preview  # 预览生产构建
+```
+
+Node 版本建议 ≥ 18（开发时使用 Node 22）。
+
+---
+
+## 第一阶段已实现
+
+**3D 世界**
+- 全屏 WebGL 场景，深空星云背景（自定义渐变着色器，无外部贴图）
+- 中央晶体核心：多面体能量核 + 双层线框壳 + 能量环 + 环绕卫星 + 漂浮碎片
+- 星空层与动态粒子层，均使用圆形贴图 + 加法混合
+- 科技网格地面 + 能量光池 + 双发光环
+- OrbitControls：鼠标拖拽 / 单指拖动旋转，滚轮 / 双指捏合缩放，右键 / 双指平移
+- 竖屏自动拉远相机，iPad 上核心不会被裁切；像素比上限 1.75 以控制 GPU 开销
+- 加载遮罩、WebGL 失败兜底页、视角复位
+
+**界面**
+- 顶部品牌栏 + 当前 AI 模式状态胶囊
+- 左侧（窄屏为底部）导航：AI 对话 / 世界探索 / 设置 / 重置视角
+- 玻璃质感面板、圆角、克制的入场动画；适配 iPad 安全区（safe-area-inset）
+- 所有输入框字号 ≥ 15px，避免 iOS 聚焦时页面缩放
+
+**AI 对话**
+- 输入框、发送按钮、消息列表、加载态、错误提示、快捷提问
+- **演示模式**：本地规则生成回复，会明确标注「未连接真实模型」
+- **自定义接口**：任意 OpenAI 兼容端点（`{baseUrl}/chat/completions`），支持本地模型（Ollama / LM Studio）或自建服务
+- 密钥只写入浏览器 `localStorage`，不进代码、不进仓库
+
+---
+
+## 目录结构
+
+```
+DreHood/
+├── index.html
+├── vite.config.js          # base: './'，可直接部署到 Pages / Cloudflare / Vercel
+├── package.json
+├── public/
+│   └── favicon.svg
+├── src/
+│   ├── main.jsx
+│   ├── App.jsx             # 布局 + 面板状态 + 空间切换
+│   ├── styles/
+│   │   └── global.css      # 全部样式（含 iPad 适配与动效）
+│   ├── world/
+│   │   ├── WorldCanvas.jsx # Canvas / 灯光 / 相机 / OrbitControls
+│   │   ├── CoreCluster.jsx # 中央可交互核心
+│   │   ├── Nebula.jsx      # 渐变星云背景（shader）
+│   │   ├── StarField.jsx   # 星空点云
+│   │   ├── ParticleField.jsx
+│   │   ├── GroundGrid.jsx  # 网格地面 + 光池 + 光环
+│   │   └── textures.js     # 运行时生成径向渐变贴图
+│   ├── ui/
+│   │   ├── TopBar.jsx  SideDock.jsx  ChatPanel.jsx
+│   │   ├── ExplorePanel.jsx  SettingsPanel.jsx
+│   │   ├── LoadingOverlay.jsx  ErrorBoundary.jsx
+│   ├── ai/
+│   │   ├── provider.js     # AI 抽象层：createProvider(config)
+│   │   ├── demoReply.js    # 演示模式回复生成
+│   │   ├── useAiConfig.js  # 配置持久化到 localStorage
+│   │   └── useChat.js      # 对话状态
+│   ├── config/
+│   │   └── spaces.js       # 世界空间注册表（多空间扩展点）
+│   └── agents/
+│       └── index.js        # 智能体接口预留（createAgent / agentRegistry）
+└── docs/
+    └── ROADMAP.md
+```
+
+---
+
+## AI 接入方式
+
+界面只依赖 `AIProvider` 这一个约定：
+
+```js
+{ id, label, isDemo, send({ messages }) => Promise<string> }
+```
+
+因此换成任何模型或自建后端，都不需要改 UI。目前两种实现：
+
+| 模式 | 说明 | 是否真实调用模型 |
+|---|---|---|
+| 演示模式（默认） | 本地规则拼装回复，末尾标注来源 | 否 |
+| 自定义接口 | 请求 `{baseUrl}/chat/completions` | 是（需自己提供端点） |
+
+默认填的是本地模型示例（`http://localhost:11434/v1` + `llama3.2`），不预置任何付费厂商地址。
+
+> 注意：浏览器直连第三方接口受 CORS 限制。本地模型或自建服务需要允许跨域；否则请走自己的后端代理。当前模式没有把密钥暴露给任何第三方。
+
+---
+
+## 部署（全部免费方案）
+
+构建产物是纯静态文件（`dist/`），任选其一：
+
+1. **GitHub Pages**：仓库已附带 `.github/workflows/deploy-pages.yml`，在仓库设置里把 Pages 的 Source 选为「GitHub Actions」，push 到 `main` 即自动发布。
+2. **Cloudflare Pages**：连接仓库，构建命令 `npm run build`，输出目录 `dist`。
+3. **Vercel 免费计划**：框架预设选 Vite，默认命令即可。
+
+`vite.config.js` 里 `base: './'` 是相对路径，因此以上三种（含项目子路径）都能正常加载资源。
+
+---
+
+## iPad 使用说明
+
+- 世界：单指拖动旋转，双指捏合缩放，点击中央核心打开对话
+- 对话：面板自动切换成底部抽屉；输入框字号 15px，聚焦不会放大页面
+- 横屏 / 竖屏都会重新计算相机距离与安全区
+- 性能：像素比 ≤ 1.75、粒子约 600、星星约 1800；若在旧设备上掉帧，可优先降低 `StarField count` 与 `ParticleField count`
+
+---
+
+## 后续路线
+
+见 [docs/ROADMAP.md](docs/ROADMAP.md)：多空间、虚拟形象、AI 与场景联动、账号与存储、多智能体协作。
+
+## 说明与边界
+
+- 第一阶段是前端可运行的真实项目，不是静态展示页：3D 是实时渲染、对话是真实交互链路。
+- 没有 commit 任何密钥；没有引入付费服务；未实现的能力（账号、存储、多空间）在界面与文档中都明确标注为「规划中」，不会假装可用。
