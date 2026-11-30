@@ -21,10 +21,10 @@ export const PROVIDERS = {
     hint: 'Ark API · doubao-seed 系列',
     short: '豆包',
     baseUrl: 'https://ark.cn-beijing.volces.com/api/v3',
-    model: 'doubao-seed-1-6-250615',
+    model: 'doubao-seed-2-1-pro-260915',
     keyHint: '在火山方舟控制台创建 API Key（Ark）',
     keyUrl: 'https://console.volcengine.com/ark',
-    modelHint: '可填模型名（如 doubao-seed-1-6-250615），也可填推理接入点 ID（ep-…）',
+    modelHint: '可填模型 ID（如 doubao-seed-2-1-pro-260915，控制台展示名带点号和大写是不行的），也可填推理接入点 ID（ep-…）',
   },
   openai: {
     id: 'openai',
