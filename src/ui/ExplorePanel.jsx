@@ -37,7 +37,11 @@ export default function ExplorePanel({ spaces, currentId, onSelect, onClose }) {
                       <Lock size={12} /> 未开放
                     </span>
                   ) : (
-                    <span className="space-tag space-tag--live">当前空间</span>
+                    space.id === currentId ? (
+                      <span className="space-tag space-tag--live">当前空间</span>
+                    ) : (
+                      <span className="space-tag">可进入</span>
+                    )
                   )}
                 </div>
                 <p className="space-sub">{space.subtitle}</p>
