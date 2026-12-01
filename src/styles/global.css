@@ -1671,7 +1671,20 @@ code {
   overflow: hidden;
 }
 
+/* 群聊顶部：当前设备是以什么身份在说话 */
+.house-identity {
+  margin: 0 14px 6px;
+  padding: 5px 9px;
+  border-radius: 9px;
+  border: 1px solid rgba(140, 180, 255, 0.16);
+  background: rgba(140, 180, 255, 0.06);
+  color: rgba(224, 234, 255, 0.68);
+  font-size: 11px;
+  line-height: 1.45;
+}
+
 .house-list {
+
   flex: 1;
   overflow-y: auto;
   display: flex;

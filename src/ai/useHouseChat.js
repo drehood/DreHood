@@ -126,15 +126,34 @@ export function useHouseChat({ provider, config }) {
   const buildRecent = useCallback((speaker) => {
     const labelOf = (line) => {
       if (line.kind === 'user' || line.kind === 'owner') return '主人'
-      if (line.kind === 'guest') return line.name && line.name !== '客人' ? `客人 ${line.name}` : '客人'
+      if (line.kind === 'guest') return line.name ? `客人「${line.name}」` : '客人'
       return line.name
     }
     const recent = logRef.current.slice(-10).map((line) => ({
       role: line.agentId && line.agentId === speaker.id ? 'assistant' : 'user',
       content: `${labelOf(line)}：${line.text}`,
     }))
-    if (!recent.length) {
+    // 身份约定放在最前面，压过历史里"叫我小濠"之类的旧记忆
+    recent.unshift({
+      role: 'user',
+      content:
+        '【身份约定】每句开头的署名就是身份：写「主人」的是小窝主理人；写「客人「某某」」的是访客某某。' +
+        '判断主人还是客人只看这个前缀，跟名字、昵称无关——主人可能自称小濠，客人也可能自己取名叫小濠，那是两个人，不要混成一个。',
+    })
+    if (recent.length === 1) {
       recent.push({ role: 'user', content: '（你在家里，随口跟室友搭一句话。）' })
+    }
+    // 如果最后一句是人说的，就把"现在要回应谁、什么身份"钉在结尾，防止模型拿历史里的昵称乱认人
+    const last = logRef.current[logRef.current.length - 1]
+    if (last && (last.kind === 'user' || last.kind === 'owner' || last.kind === 'guest')) {
+      const who =
+        last.kind === 'guest'
+          ? `客人「${last.name || '客人'}」`
+          : '主人'
+      recent.push({
+        role: 'user',
+        content: `【本轮】要回应的是最后这句，说话的人是${who}（${last.kind === 'guest' ? '访客' : '小窝主理人'}）。按这个身份回应，别凭昵称乱认人。`,
+      })
     }
     return recent
   }, [])
