@@ -12,6 +12,7 @@ import { AGENTS, buildPersonaPrompt } from '../src/config/agents.js'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const OUT = path.join(ROOT, 'public/house-chat.json')
+const BILI_CACHE = path.join(ROOT, 'public/bili-hot.json')
 const MAX_LINES = 200
 
 const PROVIDERS = {
@@ -138,11 +139,11 @@ const postChat = async (provider, body) => {
 }
 
 // 抓外部资料：先用 IPv4 直连（GitHub 机器 IPv6 出口不通），失败再回退 fetch
-const getText = (url) =>
+const getText = (url, headers = {}) =>
   new Promise((resolve, reject) => {
     const u = new URL(url)
     const req = https.request(
-      { hostname: u.hostname, port: u.port || 443, path: u.pathname + u.search, method: 'GET', family: 4, timeout: 20000, headers: { 'user-agent': 'DreHood/0.2' } },
+      { hostname: u.hostname, port: u.port || 443, path: u.pathname + u.search, method: 'GET', family: 4, timeout: 20000, headers: { 'user-agent': 'DreHood/0.2', ...headers } },
       (res) => {
         let data = ''
         res.setEncoding('utf8')
@@ -188,7 +189,27 @@ const fetchWiki = async (topic) => {
   return { title: page?.title || first.title, extract: extract.slice(0, 320) }
 }
 
-// 单数小时刷抖音，双数小时查资料；同一小时结果固定，便于复现
+// B 站热门：公开接口，能拿到标题/简介/播放量
+// Cloudflare 那边的 IP 会被 B 站风控（-412），所以只在 GitHub 机器上直连
+const fetchBili = async () => {
+  const res = await getText('https://api.bilibili.com/x/web-interface/popular?ps=12&pn=1', {
+    referer: 'https://www.bilibili.com/',
+    accept: 'application/json',
+  })
+  const data = JSON.parse(res.body)
+  const list = (data?.data?.list ?? []).slice(0, 12)
+  return list
+    .map((v) => ({
+      title: String(v.title || '').trim(),
+      desc: String(v.desc || '').replace(/\s+/g, ' ').trim(),
+      up: String(v.owner?.name || '').trim(),
+      play: Number(v.stat?.view) || 0,
+      tname: String(v.tname || '').trim(),
+    }))
+    .filter((v) => v.title)
+}
+
+// 每三小时一轮：抖音热榜 → 查资料 → 刷 B 站
 const WIKI_TOPICS = ['南极的企鹅怎么过冬', '咖啡因为什么提神', '极光怎么形成', '深海生物怎么发光', '为什么会有四季', '竹子为什么长得快', '睡眠时大脑在做什么', '黑洞是什么', '蜜蜂怎么找回家的路', '城市里的热岛效应']
 
 const callModel = async (provider, agent, lines, extraUser = null) => {
@@ -259,16 +280,42 @@ const main = async () => {
     return
   }
 
+  // 不管这轮刷什么，都顺手更新一次 B 站热门缓存，页面聊天时能直接用
+  let biliList = []
+  try {
+    biliList = await fetchBili()
+    if (biliList.length) {
+      await fs.mkdir(path.dirname(BILI_CACHE), { recursive: true })
+      await fs.writeFile(
+        BILI_CACHE,
+        `${JSON.stringify({ updatedAt: Date.now(), items: biliList }, null, 2)}\n`,
+        'utf8',
+      )
+      console.log(`B站缓存 ${biliList.length} 条`)
+    }
+  } catch (err) {
+    console.warn(`B站缓存失败（${err.message}）`)
+  }
+
+  const kind = ['douyin', 'wiki', 'bili'][hour % 3]
   let via = 'douyin'
   let extraA = ''
   let brief = ''
   try {
-    if (hour % 2 === 0) {
+    if (kind === 'douyin') {
       const hot = await fetchDouyinHot()
       if (hot.length) {
         const pick = hot[hour % hot.length]
         brief = `热榜：${pick.word}`
-        extraA = `你刚打开抖音刷了一会儿，热榜上有一条「${pick.word}」（热度 ${pick.hot ?? '很高'}）。用一两句话跟屋里人说你刷到的事，带点你自己的反应，别说你没看到的内容。`
+        extraA = `你刚打开抖音刷了一会儿，热榜上有一条「${pick.word}」（热度 ${pick.hot ?? '很高'}）。用一两句话跟屋里人说你刷到的事，带点你自己的反应，别说你看不到的内容。`
+      }
+    } else if (kind === 'bili') {
+      const list = biliList
+      if (list.length) {
+        const pick = list[hour % list.length]
+        via = 'bili'
+        brief = `B站：${pick.title}`
+        extraA = `你刚在 B 站刷到一条视频：${pick.title}${pick.tname ? `（分区：${pick.tname}）` : ''}，UP 主 ${pick.up || '佚名'}，播放 ${pick.play || '不详'}。简介：${pick.desc ? pick.desc.slice(0, 120) : '（没写简介）'}。用一两句话说说你的观感，可以有态度、可以吐槽，别只说标题。`
       }
     }
     if (!extraA) {

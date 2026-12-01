@@ -86,3 +86,26 @@ export async function douyinHot(limit = 6) {
     return []
   }
 }
+
+// 刷 B 站：B 站会拦 Cloudflare 的出口 IP，所以读每小时任务写下来的静态缓存
+export async function bilibiliPopular(limit = 4) {
+  try {
+    const res = await fetch(`${import.meta.env.BASE_URL}bili-hot.json?t=${Math.floor(Date.now() / 600000)}`, {
+      cache: 'no-store',
+    })
+    if (!res.ok) return []
+    const data = await res.json()
+    const list = (data?.items ?? []).slice(0, limit)
+    return list.map((v) => ({
+      title: String(v.title || '').trim(),
+      desc: String(v.desc || v.dynamic || '').replace(/\s+/g, ' ').trim(),
+      up: String(v.owner?.name || '').trim(),
+      play: Number(v.stat?.view) || 0,
+      like: Number(v.stat?.like) || 0,
+      bvid: String(v.bvid || ''),
+      tname: String(v.tname || '').trim(),
+    })).filter((v) => v.title)
+  } catch {
+    return []
+  }
+}

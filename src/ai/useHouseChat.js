@@ -3,7 +3,7 @@ import { AGENTS } from '../config/agents.js'
 import { providerReady } from './provider.js'
 import { identity, isOwner } from './owner.js'
 import { fetchEvents, publishEvent } from './houseSync.js'
-import { douyinHot, lookup, topicFromText } from './webLookup.js'
+import { bilibiliPopular, douyinHot, lookup, topicFromText } from './webLookup.js'
 
 const LOG_KEY = 'drehood.house.log.v1'
 const USAGE_KEY = 'drehood.house.usage.v1'
@@ -418,7 +418,17 @@ export function useHouseChat({ provider, config, online = [] }) {
 
       // 话里带"查/搜/资料"就先去网上翻一下，翻不到就算了
       let facts = null
-      if (!isDemo && /抖音|刷视频|短视频|热榜/.test(text)) {
+      if (!isDemo && /b站|B站|哔哩|bilibili|视频|刷片/i.test(text)) {
+        const list = await bilibiliPopular(3)
+        if (list.length) {
+          const pick = list[Math.floor(Math.random() * Math.min(2, list.length))]
+          facts = {
+            title: `B站热门·${pick.title}`,
+            source: `B站热门（UP主 ${pick.up || '佚名'}，播放 ${pick.play ? `${Math.round(pick.play / 1000) / 10} 万` : '不详'}）`,
+            extract: `你刚在 B 站刷到一条视频：${pick.title}${pick.tname ? `（分区：${pick.tname}）` : ''}。UP 主是 ${pick.up || '佚名'}，播放量 ${pick.play || '不详'}。视频简介：${pick.desc ? pick.desc.slice(0, 120) : '（作者没写简介）'}`,
+          }
+        }
+      } else if (!isDemo && /抖音|热榜/.test(text)) {
         const words = await douyinHot(6)
         if (words.length) {
           const list = words
