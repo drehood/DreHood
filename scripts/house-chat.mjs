@@ -64,6 +64,8 @@ const callModel = async (provider, agent, lines) => {
       model: provider.model,
       temperature: 0.8,
       max_tokens: 200,
+      // 方舟的 deepseek 默认开深度思考，会额外烧思维链 token；闲聊用不着，关掉省一半额度。
+      ...(provider.model.startsWith('deepseek') ? { thinking: { type: 'disabled' } } : {}),
       messages: [{ role: 'system', content: buildPersonaPrompt(agent, { roomChat: true }) }, ...buildMessages(agent, lines)],
     }),
   })

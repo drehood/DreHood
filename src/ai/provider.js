@@ -161,6 +161,7 @@ function createRemoteProvider(config) {
           },
           body: JSON.stringify({
             model,
+            ...(model.startsWith('deepseek') ? { thinking: { type: 'disabled' } } : {}),
             temperature: Number(config.temperature) || 0.7,
             messages: [{ role: 'system', content: system }, ...messages],
           }),
