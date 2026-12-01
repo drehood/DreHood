@@ -33,7 +33,11 @@ export async function fetchEvents(sinceMs = Date.now() - WINDOW_MS) {
     for (const row of rows) {
       try {
         const item = typeof row === 'string' ? JSON.parse(row) : row
-        if (item?.event === 'message' && item.message) out.push(JSON.parse(item.message))
+        if (item?.event === 'message' && item.message) {
+          const body = JSON.parse(item.message)
+          // 带上服务器时间：手机本地时钟偏了也不会把人在线状态判错
+          out.push({ ...body, _srvTime: (item.time ?? 0) * 1000 })
+        }
       } catch {
         /* 跳过不是本协议的消息 */
       }

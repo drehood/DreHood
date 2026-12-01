@@ -5,9 +5,9 @@ import { fetchEvents, publishEvent } from './houseSync.js'
 import { displayName, isOwner, readGuestName } from './owner.js'
 
 const ID_KEY = 'drehood.presence.id'
-const PING_MS = 15000
-const TTL_MS = 50000
-const POLL_MS = 12000
+const PING_MS = 20000
+const TTL_MS = 90000
+const POLL_MS = 10000
 
 const makeId = () => `p-${Math.random().toString(36).slice(2, 9)}`
 
@@ -44,12 +44,11 @@ export function usePresence({ enabled = true, selfName = null } = {}) {
     const owner = isOwner()
     let alive = true
 
+    // 手机上切后台会频繁触发 pagehide，不能靠"离开事件"判断离线，只靠超时判定
     const ping = () => {
-      if (!alive || document.hidden) return
+      if (!alive) return
       publishEvent({ t: 'presence', id: selfId, name: me, owner, at: Date.now() })
     }
-    const leave = () =>
-      publishEvent({ t: 'presence', id: selfId, name: me, owner, leaving: true, at: Date.now() })
 
     ping()
     const pingTimer = setInterval(ping, PING_MS)
@@ -64,11 +63,12 @@ export function usePresence({ enabled = true, selfName = null } = {}) {
           continue
         }
         const prev = map.get(e.id)
-        if (!prev || (e.at ?? 0) > (prev.at ?? 0)) map.set(e.id, e)
+        if (!prev || (e.at ?? 0) >= (prev.at ?? 0)) map.set(e.id, e)
       }
       const now = Date.now()
       const list = [...map.values()]
-        .filter((p) => p.id !== selfId && now - (p.at ?? 0) <= TTL_MS)
+        .filter((p) => p.id !== selfId)
+        .filter((p) => now - ((p._srvTime ?? 0) || p.at || 0) <= TTL_MS)
         .sort((a, b) => (b.owner ? 1 : 0) - (a.owner ? 1 : 0) || (a.at ?? 0) - (b.at ?? 0))
       setPeers(list)
     }
@@ -77,22 +77,18 @@ export function usePresence({ enabled = true, selfName = null } = {}) {
     const pollTimer = setInterval(poll, POLL_MS)
 
     const onVisible = () => {
-      if (!document.hidden) ping()
+      if (!document.hidden) {
+        ping()
+        poll()
+      }
     }
-    const onLeave = () => leave()
-
     document.addEventListener('visibilitychange', onVisible)
-    window.addEventListener('pagehide', onLeave)
-    window.addEventListener('beforeunload', onLeave)
 
     return () => {
       alive = false
-      leave()
       clearInterval(pingTimer)
       clearInterval(pollTimer)
       document.removeEventListener('visibilitychange', onVisible)
-      window.removeEventListener('pagehide', onLeave)
-      window.removeEventListener('beforeunload', onLeave)
     }
   }, [enabled, selfId, selfName])
 

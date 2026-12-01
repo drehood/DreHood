@@ -4,7 +4,7 @@ import { fetchEvents, publishEvent } from './houseSync.js'
 import { displayName, isOwner } from './owner.js'
 
 const POLL_MS = 3000
-const TTL_MS = 15000
+const TTL_MS = 45000
 
 const makeId = () => {
   try {
@@ -51,7 +51,9 @@ export function usePositions({ enabled = true } = {}) {
         if (!prev || (e.at ?? 0) > (prev.at ?? 0)) map.set(e.id, e)
       }
       const now = Date.now()
-      const list = [...map.values()].filter((p) => now - (p.at ?? 0) <= TTL_MS)
+      const list = [...map.values()].filter(
+        (p) => now - ((p._srvTime ?? 0) || p.at || 0) <= TTL_MS,
+      )
       if (alive) {
         setOthers(list)
         setCommands((prev) => ({ ...prev, ...cmds }))
@@ -64,7 +66,7 @@ export function usePositions({ enabled = true } = {}) {
       const p = lastPos.current
       if (!p) return
       publishEvent({ t: 'pos', id: selfId, name: displayName(), owner: isOwner(), x: p.x, z: p.z, at: Date.now() })
-    }, 4000)
+    }, 10000)
     const onShow = () => {
       if (document.visibilityState === 'visible') beat && poll()
     }
