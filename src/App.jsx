@@ -9,6 +9,7 @@ import VisitsPanel from './ui/VisitsPanel.jsx'
 import OnlinePanel from './ui/OnlinePanel.jsx'
 import NookFeed from './ui/NookFeed.jsx'
 import HouseChat from './ui/HouseChat.jsx'
+import PlacePanel from './ui/PlacePanel.jsx'
 import LoadingOverlay from './ui/LoadingOverlay.jsx'
 import ErrorBoundary from './ui/ErrorBoundary.jsx'
 import { AI_MODE_META, PROVIDERS } from './ai/provider.js'
@@ -20,6 +21,9 @@ import { useAmbient } from './ai/useAmbient.js'
 import { usePositions } from './ai/usePositions.js'
 import { DEFAULT_SPACE_ID, getSpace, SPACES } from './config/spaces.js'
 import { AGENTS } from './config/agents.js'
+import { ROOM_NODES } from './world/rooms.js'
+
+const ROOM_LABEL = ROOM_NODES
 
 const CORE_GREETING = '核心已激活。你可以问我关于 DreHood 世界的任何事，或者先随便聊聊。'
 
@@ -32,7 +36,7 @@ export default function App() {
   // 支持 ?panel=chat|settings 直接打开面板，方便截图与调试
   const [panel, setPanel] = useState(() => {
     const p = new URLSearchParams(window.location.search).get('panel')
-    return ['chat', 'settings', 'feed', 'house', 'visits', 'online'].includes(p) ? p : null
+    return ['chat', 'settings', 'feed', 'house', 'visits', 'online', 'place'].includes(p) ? p : null
   })
   const [toast, setToast] = useState(null)
   const [resetToken, setResetToken] = useState(0)
@@ -203,6 +207,7 @@ export default function App() {
             space={space}
             phase={ambient.phase.key}
             visitors={positions.others}
+            commands={positions.commands}
             self={{ ...selfPos, name: isOwner() ? '主人' : readGuestName() || '客人', owner: isOwner() }}
             onFloorPick={(x, z) => {
               const clampX = Math.max(-4.05, Math.min(4.05, x))
@@ -266,6 +271,18 @@ export default function App() {
       )}
 
       {panel === 'feed' && space.scene === 'room' && <NookFeed onClose={() => setPanel(null)} />}
+
+      {panel === 'place' && space.scene === 'room' && (
+        <PlacePanel
+          commands={positions.commands}
+          onSend={(agentId, room) => {
+            positions.sendCommand(agentId, room)
+            const who = AGENTS.find((a) => a.id === agentId)?.name ?? '住客'
+            showToast(room ? `${who} 去${ROOM_LABEL[room]}了` : `${who} 恢复自由活动`)
+          }}
+          onClose={() => setPanel(null)}
+        />
+      )}
 
       {panel === 'house' && space.scene === 'room' && (
         <HouseChat

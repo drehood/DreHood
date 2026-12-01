@@ -40,8 +40,21 @@ const pointOf = (node) => {
 
 const graph = edges()
 
-// 返回从 fromRoom 走到 toRoom 的折线路径（含终点）
-export function pathBetween(fromRoom, toRoom) {
+// 门的法线方向 + 门外半步的落脚点，让小人垂直穿过门洞，不贴着门框蹭
+const normalOf = (door) => (door.rotated ? [1, 0] : [0, 1])
+const sideOf = (point, door) => {
+  const n = normalOf(door)
+  const v = (point[0] - door.at[0]) * n[0] + (point[1] - door.at[1]) * n[1]
+  return v >= 0 ? 1 : -1
+}
+const approach = (door, side) => {
+  const n = normalOf(door)
+  return [door.at[0] + n[0] * 0.34 * side, door.at[1] + n[1] * 0.34 * side]
+}
+const doorOf = (key) => DOORS.find((d) => d.key === key)
+
+// 返回从 fromRoom 走到 toRoom 的折线路径（含终点）；给了 fromPos 就从当前位置出发
+export function pathBetween(fromRoom, toRoom, fromPos) {
   if (!ROOM_NODES[fromRoom] || !ROOM_NODES[toRoom] || fromRoom === toRoom) return []
   const queue = [fromRoom]
   const prev = new Map([[fromRoom, null]])
@@ -62,7 +75,24 @@ export function pathBetween(fromRoom, toRoom) {
     chain.unshift(cur)
     cur = prev.get(cur)
   }
-  return chain.map(pointOf)
+  // 起点用当前位置更自然，否则小人会先绕回房间中心
+  const points = chain.map(pointOf)
+  if (fromPos) points[0] = [fromPos[0], fromPos[1]]
+  // 每扇门前后各插一个"门外半步"，保证垂直进门、不蹭门框
+  const out = []
+  for (let i = 0; i < points.length; i += 1) {
+    const door = doorOf(chain[i])
+    if (!door) {
+      out.push(points[i])
+      continue
+    }
+    const prevP = points[i - 1] ?? points[i]
+    const nextP = points[i + 1] ?? points[i]
+    const inSide = sideOf(prevP, door)
+    const outSide = sideOf(nextP, door)
+    out.push(approach(door, inSide), door.at, approach(door, outSide))
+  }
+  return out
 }
 
 // 住客大概几点在哪儿：白天到处串，深夜回自己屋

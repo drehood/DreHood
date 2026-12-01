@@ -2051,3 +2051,61 @@ code {
   display: flex;
   gap: 6px;
 }
+
+/* ---- 安排去处 ---- */
+.place-row {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 2px;
+  border-bottom: 1px solid rgba(255, 240, 220, 0.08);
+}
+
+.place-who {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #f6efe4;
+  font-size: 13px;
+}
+
+.place-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  box-shadow: 0 0 8px currentColor;
+}
+
+.place-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.place-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 6px 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 236, 210, 0.18);
+  background: rgba(255, 236, 210, 0.05);
+  color: #e9dfd0;
+  font-size: 12px;
+  cursor: pointer;
+  transition: background 0.2s, border-color 0.2s;
+}
+
+.place-chip:hover {
+  background: rgba(255, 236, 210, 0.14);
+}
+
+.place-chip.is-active {
+  border-color: rgba(255, 186, 110, 0.7);
+  background: rgba(255, 170, 90, 0.22);
+  color: #ffe8cf;
+}
+
+.place-chip--free {
+  color: #cfc4b5;
+}

@@ -112,7 +112,7 @@ function Tree({ position, scale = 1 }) {
 }
 
 // ---------------------------------------------------------------- 住客
-function Agent({ agent, onActivate }) {
+function Agent({ agent, onActivate, command }) {
   const group = useRef(null)
   const body = useRef(null)
   const glow = useMemo(() => createGlowTexture(), [])
@@ -124,16 +124,34 @@ function Agent({ agent, onActivate }) {
   const posRef = useRef({ x: agent.anchor[0], z: agent.anchor[1] })
   const planAt = useRef(0)
   const dirRef = useRef(0)
+  const appliedCmd = useRef(0)
+  const holdUntil = useRef(0)
 
   useFrame(({ clock }, delta) => {
     const t = clock.getElapsedTime()
     const now = t * 1000
-    if (now - planAt.current > 12000) {
+    // 主人点了"去某间屋"，就去，并让他待一会儿别马上被作息拉走
+    if (command && command.at !== appliedCmd.current) {
+      appliedCmd.current = command.at
+      const room = command.room
+      if (room && ROOM_NODES[room]) {
+        if (room !== roomRef.current) {
+          const path = pathBetween(roomRef.current, room, [posRef.current.x, posRef.current.z])
+          if (path.length) pathRef.current = path
+          roomRef.current = room
+        }
+        holdUntil.current = now + 5 * 60 * 1000
+      } else {
+        holdUntil.current = 0
+      }
+    }
+
+    if (now > holdUntil.current && now - planAt.current > 12000) {
       planAt.current = now
       if (!pathRef.current.length) {
         const want = roomAtHour(agent, new Date().getHours())
         if (want !== roomRef.current) {
-          const path = pathBetween(roomRef.current, want)
+          const path = pathBetween(roomRef.current, want, [posRef.current.x, posRef.current.z])
           if (path.length) pathRef.current = path
           roomRef.current = want
         }
@@ -151,7 +169,7 @@ function Agent({ agent, onActivate }) {
       if (dist < 0.06) {
         pathRef.current.shift()
       } else {
-        const step = Math.min(0.55 * Math.min(delta, 0.1), dist)
+        const step = Math.min(0.45 * Math.min(delta, 0.1), dist)
         pos.x += (dx / dist) * step
         pos.z += (dz / dist) * step
         dirRef.current = Math.atan2(dx, dz)
@@ -160,7 +178,7 @@ function Agent({ agent, onActivate }) {
       // 在房间中心附近转小圈
       const node = ROOM_NODES[roomRef.current] || ROOM_NODES.living
       const a = t * 0.35 + agent.phase
-      const ring = 0.38
+      const ring = 0.3
       const tx = node.at[0] + Math.cos(a) * ring
       const tz = node.at[1] + Math.sin(a) * ring * 0.8
       const dx = tx - pos.x
@@ -580,7 +598,7 @@ function BedroomB() {
 }
 
 // ---------------------------------------------------------------- 房子
-function House({ onActivate, visitors, self, onFloorPick }) {
+function House({ onActivate, visitors, self, onFloorPick, commands }) {
   return (
     <group>
       {/* 地基与地板 */}
@@ -683,7 +701,7 @@ function House({ onActivate, visitors, self, onFloorPick }) {
       </mesh>
 
       {AGENTS.map((agent) => (
-        <Agent key={agent.id} agent={agent} onActivate={onActivate} />
+        <Agent key={agent.id} agent={agent} onActivate={onActivate} command={commands?.[agent.id]} />
       ))}
 
       {(visitors || []).map((person) => (
@@ -761,7 +779,7 @@ function Yard() {
  * 小窝场景：等距剖面小屋 + 四位 AI 住客。
  * 全部几何为低多边形体块，不与真实模型联网，住客的走动是本地动画。
  */
-export default function NookingScene({ onActivate, visitors, self, onFloorPick }) {
+export default function NookingScene({ onActivate, visitors, self, onFloorPick, commands }) {
   const glow = useMemo(() => createGlowTexture(), [])
   return (
     <group position={[0, -0.3, 0]}>
@@ -772,7 +790,7 @@ export default function NookingScene({ onActivate, visitors, self, onFloorPick }
         </mesh>
       )}
       <Yard />
-      <House onActivate={onActivate} visitors={visitors} self={self} onFloorPick={onFloorPick} />
+      <House onActivate={onActivate} visitors={visitors} self={self} onFloorPick={onFloorPick} commands={commands} />
     </group>
   )
 }

@@ -22,6 +22,7 @@ const makeId = () => {
 
 export function usePositions({ enabled = true } = {}) {
   const [others, setOthers] = useState([])
+  const [commands, setCommands] = useState({})
   const idRef = useRef(null)
   if (idRef.current === null) idRef.current = makeId()
   const selfId = idRef.current
@@ -34,7 +35,13 @@ export function usePositions({ enabled = true } = {}) {
     const poll = async () => {
       const events = await fetchEvents(Date.now() - 60 * 1000)
       const map = new Map()
+      const cmds = {}
       for (const e of events) {
+        // 主人安排的"去哪屋"，所有端都跟着走
+        if (e?.t === 'cmd' && e.agent) {
+          if ((e.at ?? 0) > (cmds[e.agent]?.at ?? 0)) cmds[e.agent] = e
+          continue
+        }
         if (e?.t !== 'pos' || !e.id || e.id === selfId) continue
         if (e.leaving) {
           map.delete(e.id)
@@ -45,7 +52,10 @@ export function usePositions({ enabled = true } = {}) {
       }
       const now = Date.now()
       const list = [...map.values()].filter((p) => now - (p.at ?? 0) <= TTL_MS)
-      if (alive) setOthers(list)
+      if (alive) {
+        setOthers(list)
+        setCommands((prev) => ({ ...prev, ...cmds }))
+      }
     }
     poll()
     const timer = setInterval(poll, POLL_MS)
@@ -70,6 +80,16 @@ export function usePositions({ enabled = true } = {}) {
     }
   }, [enabled, selfId])
 
+  // 让某位住客去哪间屋；room 传 null 表示恢复自由
+  const sendCommand = useCallback(
+    (agentId, room) => {
+      const at = Date.now()
+      setCommands((prev) => ({ ...prev, [agentId]: { t: 'cmd', agent: agentId, room, at } }))
+      publishEvent({ t: 'cmd', agent: agentId, room, at, from: displayName() })
+    },
+    [],
+  )
+
   const announce = useCallback(
     (x, z) => {
       const now = Date.now()
@@ -89,5 +109,5 @@ export function usePositions({ enabled = true } = {}) {
     [selfId],
   )
 
-  return { others, selfId, announce }
+  return { others, selfId, announce, commands, sendCommand }
 }
