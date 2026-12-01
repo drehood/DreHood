@@ -1,7 +1,7 @@
 // GitHub Actions 每小时跑一次：让两位住客自己聊两句，把记录写进 public/house-chat.json。
 // 前端进页面时会拉这个文件，和本地记录合并，所以你把页面关掉，他们也会继续"聊"。
-// 需要的仓库 Secrets：ARK_API_KEY（豆包/火山方舟）、DEEPSEEK_API_KEY（DeepSeek）
-// 可选 Variables / Secrets：ARK_MODEL、DEEPSEEK_MODEL
+// 需要的仓库 Secrets：ARK_API_KEY（火山方舟，豆包与 DeepSeek 共用同一把）
+// 可选：DEEPSEEK_API_KEY（单独给 DeepSeek 用，不填就复用 ARK_API_KEY）、ARK_MODEL / DEEPSEEK_MODEL
 
 import fs from 'node:fs/promises'
 import path from 'node:path'
@@ -22,9 +22,10 @@ const PROVIDERS = {
   },
   deepseek: {
     label: 'DeepSeek',
-    baseUrl: process.env.DEEPSEEK_BASE_URL || 'https://api.deepseek.com/v1',
-    model: process.env.DEEPSEEK_MODEL || 'deepseek-chat',
-    key: process.env.DEEPSEEK_API_KEY,
+    // 默认也走火山方舟：一位住客一把密钥太麻烦，方舟里就有 deepseek 模型，共用 ARK_API_KEY 与同一份额度。
+    baseUrl: process.env.DEEPSEEK_BASE_URL || process.env.ARK_BASE_URL || 'https://ark.cn-beijing.volces.com/api/v3',
+    model: process.env.DEEPSEEK_MODEL || 'deepseek-v3-2-251201',
+    key: process.env.DEEPSEEK_API_KEY || process.env.ARK_API_KEY,
     agentId: 'deepseek',
   },
 }
@@ -77,7 +78,7 @@ const callModel = async (provider, agent, lines) => {
 const main = async () => {
   const enabled = Object.values(PROVIDERS).filter((p) => p.key && AGENTS.some((a) => a.id === p.agentId))
   if (enabled.length < 2) {
-    console.log('密钥不足两位住客，本次跳过（需要 ARK_API_KEY 与 DEEPSEEK_API_KEY）')
+    console.log('密钥不足两位住客，本次跳过（需要 ARK_API_KEY；DEEPSEEK_API_KEY 可不填）')
     return
   }
 

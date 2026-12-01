@@ -40,17 +40,22 @@ export const PROVIDERS = {
   custom: {
     id: 'custom',
     label: '自定义接口',
-    hint: '任何 OpenAI 兼容端点（预填 DeepSeek）',
+    hint: '任何 OpenAI 兼容端点（预填方舟 DeepSeek）',
     short: '自定义',
-    baseUrl: 'https://api.deepseek.com/v1',
-    model: 'deepseek-chat',
-    keyHint: 'DeepSeek 在 platform.deepseek.com 创建 Key（sk-…）；本地模型可留空',
-    keyUrl: 'https://platform.deepseek.com/api_keys',
-    modelHint: 'DeepSeek 用 deepseek-chat（或 deepseek-reasoner）；会请求 {baseUrl}/chat/completions',
+    // DeepSeek 住客也走方舟：和豆包共用同一把 Ark Key、同一个账户额度，不用再开第二家。
+    baseUrl: 'https://ark.cn-beijing.volces.com/api/v3',
+    model: 'deepseek-v3-2-251201',
+    keyHint: '方舟端点会自动复用「豆包」那栏的 Ark Key；也可单独填；本地模型可留空',
+    keyUrl: 'https://console.volcengine.com/ark',
+    modelHint: '可填方舟的 DeepSeek 模型 ID（如 deepseek-v3-2-251201 / deepseek-v4-1-flash-260910）；会请求 {baseUrl}/chat/completions',
   },
 }
 
 export const REMOTE_PROVIDER_IDS = ['doubao', 'openai', 'custom']
+
+// 方舟端点：默认复用「豆包」栏填过的 Ark Key，让多个住客共享一把密钥。
+export const isArkEndpoint = (baseUrl) =>
+  /ark\.cn-beijing\.volces\.com|volces\.com\/api\/v3/.test(String(baseUrl || ''))
 
 export const AI_MODE_META = Object.fromEntries(
   Object.values(PROVIDERS).map((p) => [
@@ -132,8 +137,11 @@ function createRemoteProvider(config) {
 
       if (!baseUrl) throw new Error('尚未填写接口地址')
       if (!model) throw new Error('尚未填写模型名称')
-      if (!account.apiKey && engine !== 'custom') throw new Error(`请先在设置里填入 ${meta.short} 的 API Key`)
-      if (!account.apiKey && engine === 'custom' && !/localhost|127\.0\.0\.1/.test(baseUrl)) {
+      const apiKey =
+        account.apiKey ||
+        (engine === 'custom' && isArkEndpoint(baseUrl) ? config?.providers?.doubao?.apiKey || '' : '')
+      if (!apiKey && engine !== 'custom') throw new Error(`请先在设置里填入 ${meta.short} 的 API Key`)
+      if (!apiKey && engine === 'custom' && !/localhost|127\.0\.0\.1/.test(baseUrl)) {
         throw new Error(`请先在设置里填入 ${meta.short} 的 API Key`)
       }
 
@@ -149,7 +157,7 @@ function createRemoteProvider(config) {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
-            ...(account.apiKey ? { Authorization: `Bearer ${account.apiKey}` } : {}),
+            ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
           },
           body: JSON.stringify({
             model,
@@ -194,9 +202,10 @@ function createRemoteProvider(config) {
 export const providerReady = (config, engine) => {
   const account = config?.providers?.[engine] ?? {}
   if (engine === 'custom') {
-    // 自定义端点可能是本地模型（localhost 不用 Key），也可能是 DeepSeek 这类云服务（必须 Key）
+    // 自定义端点可能是本地模型（localhost 不用 Key）、方舟（复用豆包 Key），也可能是其它云服务（必须单独 Key）
     const local = /localhost|127\.0\.0\.1/.test(String(account.baseUrl || ''))
-    return Boolean(account.apiKey) || local
+    const ark = isArkEndpoint(account.baseUrl) && Boolean(config?.providers?.doubao?.apiKey)
+    return Boolean(account.apiKey) || local || ark
   }
   return Boolean(account.apiKey)
 }
