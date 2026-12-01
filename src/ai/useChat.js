@@ -3,55 +3,95 @@ import { useCallback, useRef, useState } from 'react'
 const uid = () =>
   (globalThis.crypto?.randomUUID?.() ?? `m-${Date.now()}-${Math.random().toString(16).slice(2)}`)
 
-export function useChat(provider) {
-  const [messages, setMessages] = useState([])
-  const [pending, setPending] = useState(false)
-  const [error, setError] = useState(null)
-  const busy = useRef(false)
+// 每位住客（以及星域核心）各自一条会话线：按 agent.id 分线程，互不串味。
+const CORE_KEY = 'core'
+const keyOf = (agent) => agent?.id ?? CORE_KEY
 
-  const pushMessage = useCallback((role, content) => {
-    setMessages((prev) => [...prev, { id: uid(), role, content, at: Date.now() }])
+export function useChat(provider) {
+  const [threads, setThreads] = useState({})
+  const [pendingMap, setPendingMap] = useState({})
+  const [errors, setErrors] = useState({})
+  const threadsRef = useRef({})
+  const busy = useRef({})
+
+  const commit = useCallback((key, updater) => {
+    const next = { ...threadsRef.current, [key]: updater(threadsRef.current[key] ?? []) }
+    threadsRef.current = next
+    setThreads(next)
   }, [])
+
+  const messagesFor = useCallback((agent) => threads[keyOf(agent)] ?? [], [threads])
+
+  const pendingFor = useCallback((agent) => Boolean(pendingMap[keyOf(agent)]), [pendingMap])
+
+  const errorFor = useCallback((agent) => errors[keyOf(agent)] ?? null, [errors])
+
+  const pushMessage = useCallback(
+    (role, content, agent = null) => {
+      const key = keyOf(agent)
+      const message = { id: uid(), role, content, at: Date.now() }
+      commit(key, (prev) => [...prev, message])
+    },
+    [commit],
+  )
 
   const send = useCallback(
     async (rawText, options = {}) => {
+      const agent = options.agent ?? null
+      const key = keyOf(agent)
       const text = String(rawText ?? '').trim()
-      if (!text || busy.current) return false
+      if (!text || busy.current[key]) return false
 
-      busy.current = true
-      setPending(true)
-      setError(null)
+      busy.current[key] = true
+      setPendingMap((prev) => ({ ...prev, [key]: true }))
+      setErrors((prev) => ({ ...prev, [key]: null }))
 
       const userMessage = { id: uid(), role: 'user', content: text, at: Date.now() }
-      const history = [...messages, userMessage]
-      setMessages(history)
+      const history = [...(threadsRef.current[key] ?? []), userMessage]
+      commit(key, () => history)
 
       try {
         const reply = await provider.send({
           messages: history.map(({ role, content }) => ({ role, content })),
-          agent: options.agent ?? null,
+          agent,
           systemPrompt: options.systemPrompt,
         })
-        setMessages((prev) => [
+        commit(key, (prev) => [
           ...prev,
           { id: uid(), role: 'assistant', content: reply, at: Date.now() },
         ])
         return true
       } catch (err) {
-        setError(err?.message || '请求失败，请稍后重试')
+        setErrors((prev) => ({ ...prev, [key]: err?.message || '请求失败，请稍后重试' }))
         return false
       } finally {
-        busy.current = false
-        setPending(false)
+        busy.current[key] = false
+        setPendingMap((prev) => ({ ...prev, [key]: false }))
       }
     },
-    [messages, provider],
+    [commit, provider],
   )
 
-  const clear = useCallback(() => {
-    setMessages([])
-    setError(null)
-  }, [])
+  // 清空某位住客（或核心）的会话线；不传 agent 则清空核心那条
+  const clear = useCallback(
+    (agent) => {
+      const key = keyOf(agent)
+      commit(key, () => [])
+      setErrors((prev) => ({ ...prev, [key]: null }))
+    },
+    [commit],
+  )
 
-  return { messages, pending, error, send, clear, pushMessage, setError }
+  return {
+    // 核心线程（不带住客时的对话）
+    messages: threads[CORE_KEY] ?? [],
+    pending: Boolean(pendingMap[CORE_KEY]),
+    error: errors[CORE_KEY] ?? null,
+    messagesFor,
+    pendingFor,
+    errorFor,
+    send,
+    clear,
+    pushMessage,
+  }
 }

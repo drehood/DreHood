@@ -57,10 +57,10 @@ export default function App() {
   }, [])
 
   const greetOnce = useCallback(
-    (key, text) => {
+    (key, text, agent = null) => {
       if (!text || greeted.current.has(key)) return
       greeted.current.add(key)
-      chat.pushMessage('assistant', text)
+      chat.pushMessage('assistant', text, agent)
     },
     [chat],
   )
@@ -71,10 +71,10 @@ export default function App() {
       setPanel('chat')
       if (payload && payload.id) {
         setActiveAgent(payload)
-        greetOnce(`agent:${payload.id}`, payload.greeting)
+        greetOnce(`agent:${payload.id}`, payload.greeting, payload)
         return
       }
-      greetOnce('core', CORE_GREETING)
+      greetOnce('core', CORE_GREETING, null)
     },
     [greetOnce],
   )
@@ -146,9 +146,9 @@ export default function App() {
 
       {panel === 'chat' && (
         <ChatPanel
-          messages={chat.messages}
-          pending={chat.pending}
-          error={chat.error}
+          messages={chat.messagesFor(activeAgent)}
+          pending={chat.pendingFor(activeAgent)}
+          error={chat.errorFor(activeAgent)}
           onSend={(text) => chat.send(text, { agent: activeAgent })}
           onClose={() => setPanel(null)}
           modeLabel={mode.label}
