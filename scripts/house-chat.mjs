@@ -116,6 +116,13 @@ const postIPv4 = (provider, body) =>
   })
 
 const postChat = async (provider, body) => {
+  // GitHub 运行机的 IPv6 出口不通，fetch 每次都先在 IPv6 上卡到超时；
+  // 所以直接先走 IPv4 直连，只有它失败时才回退 fetch 再试。
+  try {
+    return await postIPv4(provider, body)
+  } catch (err) {
+    console.warn(`IPv4 直连失败（${err.message}${err.code ? ` / ${err.code}` : ''}），回退 fetch 重试`)
+  }
   let lastErr
   for (let attempt = 0; attempt < 3; attempt += 1) {
     try {
@@ -123,19 +130,13 @@ const postChat = async (provider, body) => {
     } catch (err) {
       lastErr = err
       const code = err?.cause?.code || err?.code || ''
-      console.warn(`第 ${attempt + 1} 次请求网络失败${code ? `（${code}）` : ''}，2 秒后重试`)
+      console.warn(`fetch 第 ${attempt + 1} 次失败${code ? `（${code}）` : ''}，2 秒后重试`)
       if (attempt < 2) await new Promise((r) => setTimeout(r, 2000))
     }
   }
-  console.warn(`fetch 三次都没通，改用 IPv4 直连重试`)
-  try {
-    return await postIPv4(provider, body)
-  } catch (err) {
-    const code = err?.code || ''
-    throw new Error(
-      `${provider.label} 网络错误：${lastErr?.message || 'fetch failed'}${lastErr?.cause?.code ? `（${lastErr.cause.code}）` : ''} / IPv4 兜底也失败：${err.message}${code ? `（${code}）` : ''}`,
-    )
-  }
+  throw new Error(
+    `${provider.label} 网络错误：IPv4 直连与 fetch 均失败（${lastErr?.message || 'fetch failed'}${lastErr?.cause?.code ? ` / ${lastErr.cause.code}` : ''}）`,
+  )
 }
 
 const callModel = async (provider, agent, lines) => {
