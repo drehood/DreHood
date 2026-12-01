@@ -356,7 +356,10 @@ export function useHouseChat({ provider, config, online = [] }) {
         map.set(line.id, line)
       }
       const merged = [...map.values()].sort((a, b) => a.at - b.at).slice(-MAX_LOG)
-      if (merged.length === logRef.current.length) return
+      const prev = logRef.current
+      const changed =
+        merged.length !== prev.length || merged.some((line, i) => line.id !== prev[i]?.id)
+      if (!changed) return
 
       persistLog(merged)
       const newest = merged[merged.length - 1]?.at ?? 0
@@ -407,7 +410,11 @@ export function useHouseChat({ provider, config, online = [] }) {
       })
     }
     const merged = [...map.values()].sort((a, b) => a.at - b.at).slice(-MAX_LOG)
-    if (merged.length !== logRef.current.length) persistLog(merged)
+    // 记录已满 160 条时长度能一直不变，只看长度会漏掉新消息，这里按 id 逐个比对
+    const prev = logRef.current
+    const changed =
+      merged.length !== prev.length || merged.some((line, i) => line.id !== prev[i]?.id)
+    if (changed) persistLog(merged)
   }, [persistLog])
 
   // 客人进门时报一声，主人那边就能看到"某某来了"
@@ -438,7 +445,7 @@ export function useHouseChat({ provider, config, online = [] }) {
     }
   }, [rules.enabled, rules.conversationsPerHour, rules.maxCallsPerDay, rules.turns, runConversation])
 
-  // 服务端记录：进页拉一次，之后每 5 分钟同步；公共频道每 8 秒补一次增量，做到实时同步
+  // 服务端记录：进页拉一次，之后每 5 分钟同步；公共频道每 3 秒补一次增量，做到近乎实时
   useEffect(() => {
     mergeServerLog()
     mergeFeed()
@@ -447,12 +454,20 @@ export function useHouseChat({ provider, config, online = [] }) {
       mergeFeed()
     }, SERVER_POLL_MS)
     const fast = setInterval(
-      () => mergeFeed({ sinceMs: Date.now() - 4 * 60 * 1000, feedOnly: true }),
-      8000,
+      () => mergeFeed({ sinceMs: Date.now() - 90 * 1000, feedOnly: true }),
+      3000,
     )
+    // 切回页面立刻补一次，不用等下一轮
+    const onVisible = () => {
+      if (!document.hidden) mergeFeed({ sinceMs: Date.now() - 10 * 60 * 1000, feedOnly: true })
+    }
+    document.addEventListener('visibilitychange', onVisible)
+    window.addEventListener('focus', onVisible)
     return () => {
       clearInterval(timer)
       clearInterval(fast)
+      document.removeEventListener('visibilitychange', onVisible)
+      window.removeEventListener('focus', onVisible)
     }
   }, [mergeServerLog, mergeFeed])
 
