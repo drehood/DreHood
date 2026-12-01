@@ -64,6 +64,27 @@ export default function App() {
 
   const showToast = useCallback((message) => setToast(message), [])
 
+  // 有人进屋就弹个提示（首次加载不算，等对面真的新出现才算）
+  const seenPeers = useRef(null)
+  useEffect(() => {
+    const peers = presence.peers ?? []
+    if (seenPeers.current === null) {
+      seenPeers.current = new Set(peers.map((p) => p.id))
+      return
+    }
+    const seen = seenPeers.current
+    for (const peer of peers) {
+      if (!seen.has(peer.id)) {
+        seen.add(peer.id)
+        showToast(peer.owner ? '主人进来了' : `客人「${peer.name || '客人'}」进来了`)
+      }
+    }
+    // 已经离开的人从集合里移除，下次再来还能再提示一次
+    for (const id of [...seen]) {
+      if (!peers.some((p) => p.id === id)) seen.delete(id)
+    }
+  }, [presence.peers, showToast])
+
   // 客人第一次来，先问名字；问过一次就记住这台设备
   useEffect(() => {
     if (!booted || space.scene !== 'room') return
