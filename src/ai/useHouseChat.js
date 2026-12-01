@@ -425,7 +425,13 @@ export function useHouseChat({ provider, config, online = [] }) {
           facts = {
             title: `B站热门·${pick.title}`,
             source: `B站热门（UP主 ${pick.up || '佚名'}，播放 ${pick.play ? `${Math.round(pick.play / 1000) / 10} 万` : '不详'}）`,
-            extract: `你刚在 B 站刷到一条视频：${pick.title}${pick.tname ? `（分区：${pick.tname}）` : ''}。UP 主是 ${pick.up || '佚名'}，播放量 ${pick.play || '不详'}。视频简介：${pick.desc ? pick.desc.slice(0, 120) : '（作者没写简介）'}`,
+            extract:
+              `你刚在 B 站刷到一条视频：${pick.title}${pick.tname ? `（分区：${pick.tname}）` : ''}。` +
+              `UP 主是 ${pick.up || '佚名'}，播放量 ${pick.play || '不详'}，时长约 ${pick.duration ? `${Math.round(pick.duration / 60)} 分钟` : '不详'}。` +
+              `视频简介：${pick.desc ? pick.desc.slice(0, 120) : '（作者没写简介）'}。` +
+              (pick.danmaku?.length
+                ? `弹幕里有人在刷：${pick.danmaku.slice(0, 6).map((t) => `「${t}」`).join('、')}。`
+                : ''),
           }
         }
       } else if (!isDemo && /抖音|热榜/.test(text)) {

@@ -205,8 +205,34 @@ const fetchBili = async () => {
       up: String(v.owner?.name || '').trim(),
       play: Number(v.stat?.view) || 0,
       tname: String(v.tname || '').trim(),
+      cid: Number(v.cid) || 0,
+      duration: Number(v.duration) || 0,
+      bvid: String(v.bvid || ''),
+      danmaku: [],
     }))
     .filter((v) => v.title)
+
+// 弹幕：公开接口，能看出观众在笑什么、吐槽什么
+const fetchDanmaku = async (cid, keep = 18) => {
+  if (!cid) return []
+  try {
+    const res = await fetch(`https://api.bilibili.com/x/v1/dm/list.so?oid=${cid}`, {
+      headers: { 'user-agent': 'Mozilla/5.0 (DreHood)', referer: 'https://www.bilibili.com/' },
+      signal: AbortSignal.timeout(15000),
+    })
+    if (!res.ok) return []
+    const text = await res.text()
+    const all = [...text.matchAll(/<d p="[^"]*">([^<]*)<\/d>/g)].map((m) => m[1].trim())
+    const pool = all.filter((t) => t.length >= 2 && t.length <= 40)
+    if (!pool.length) return []
+    const step = Math.max(1, Math.floor(pool.length / keep))
+    const picked = []
+    for (let i = 0; i < pool.length && picked.length < keep; i += step) picked.push(pool[i])
+    return picked
+  } catch {
+    return []
+  }
+}
 }
 
 // 每三小时一轮：抖音热榜 → 查资料 → 刷 B 站
@@ -284,6 +310,9 @@ const main = async () => {
   let biliList = []
   try {
     biliList = await fetchBili()
+    for (let i = 0; i < Math.min(3, biliList.length); i += 1) {
+      biliList[i].danmaku = await fetchDanmaku(biliList[i].cid)
+    }
     if (biliList.length) {
       await fs.mkdir(path.dirname(BILI_CACHE), { recursive: true })
       await fs.writeFile(
@@ -315,7 +344,8 @@ const main = async () => {
         const pick = list[hour % list.length]
         via = 'bili'
         brief = `B站：${pick.title}`
-        extraA = `你刚在 B 站刷到一条视频：${pick.title}${pick.tname ? `（分区：${pick.tname}）` : ''}，UP 主 ${pick.up || '佚名'}，播放 ${pick.play || '不详'}。简介：${pick.desc ? pick.desc.slice(0, 120) : '（没写简介）'}。用一两句话说说你的观感，可以有态度、可以吐槽，别只说标题。`
+        const dm = pick.danmaku?.length ? `\n弹幕里有人在刷：${pick.danmaku.slice(0, 6).map((t) => `「${t}」`).join('、')}` : ''
+        extraA = `你刚在 B 站刷到一条视频：${pick.title}${pick.tname ? `（分区：${pick.tname}）` : ''}，UP 主 ${pick.up || '佚名'}，播放 ${pick.play || '不详'}。简介：${pick.desc ? pick.desc.slice(0, 120) : '（没写简介）'}${dm}。用一两句话说说你的观感，可以有态度、可以吐槽，别只说标题。`
       }
     }
     if (!extraA) {

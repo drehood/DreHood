@@ -104,6 +104,9 @@ export async function bilibiliPopular(limit = 4) {
       like: Number(v.stat?.like) || 0,
       bvid: String(v.bvid || ''),
       tname: String(v.tname || '').trim(),
+      cid: Number(v.cid) || 0,
+      duration: Number(v.duration) || 0,
+      danmaku: Array.isArray(v.danmaku) ? v.danmaku.map(String) : [],
     })).filter((v) => v.title)
   } catch {
     return []
