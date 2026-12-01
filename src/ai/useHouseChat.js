@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { AGENTS } from '../config/agents.js'
 import { providerReady } from './provider.js'
 import { identity, isOwner } from './owner.js'
-import { fetchEvents, publishEvent } from './houseSync.js'
+import { fetchEvents, publishEvent, subscribeEvents } from './houseSync.js'
 import { bilibiliPopular, douyinHot, lookup, topicFromText } from './webLookup.js'
 import { describeAmbient } from './useAmbient.js'
 import { liveRoomText } from '../world/liveRooms.js'
@@ -554,8 +554,8 @@ export function useHouseChat({ provider, config, online = [], ambient = null }) 
 
   // 公共频道：别人的对话、访客记录（ntfy 只留 12 小时，更早的在 house-chat.json 里）
   // 快速轮询只拉最近几分钟的消息，并跳过访客列表；访客列表还是按较长窗口刷新
-  const mergeFeed = useCallback(async ({ sinceMs, feedOnly = false } = {}) => {
-    const events = await fetchEvents(sinceMs)
+  const mergeFeed = useCallback(async ({ sinceMs, feedOnly = false, events: provided = null } = {}) => {
+    const events = provided ?? (await fetchEvents(sinceMs))
     if (!events.length) return
 
     if (!feedOnly) {
@@ -635,10 +635,8 @@ export function useHouseChat({ provider, config, online = [], ambient = null }) 
       mergeServerLog()
       mergeFeed()
     }, SERVER_POLL_MS)
-    const fast = setInterval(
-      () => mergeFeed({ sinceMs: Date.now() - 90 * 1000, feedOnly: true }),
-      3000,
-    )
+    // 公共频道统一由 houseSync 的单一定时器轮询，这里只订阅（避免多路轮询被 ntfy 限流）
+    const unsubscribe = subscribeEvents((events) => mergeFeed({ feedOnly: true, events }))
     // 切回页面立刻补一次，不用等下一轮
     const onVisible = () => {
       if (!document.hidden) mergeFeed({ sinceMs: Date.now() - 10 * 60 * 1000, feedOnly: true })
@@ -647,7 +645,7 @@ export function useHouseChat({ provider, config, online = [], ambient = null }) 
     window.addEventListener('focus', onVisible)
     return () => {
       clearInterval(timer)
-      clearInterval(fast)
+      unsubscribe?.()
       document.removeEventListener('visibilitychange', onVisible)
       window.removeEventListener('focus', onVisible)
     }

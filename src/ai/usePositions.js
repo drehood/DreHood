@@ -1,6 +1,6 @@
 // 屋里人的位置：谁站在哪。走位只在公共频道里广播坐标，不涉及其他状态。
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { fetchEvents, publishEvent } from './houseSync.js'
+import { publishEvent, subscribeEvents, pollNow } from './houseSync.js'
 import { displayName, isOwner } from './owner.js'
 
 const POLL_MS = 3000
@@ -32,8 +32,7 @@ export function usePositions({ enabled = true } = {}) {
   useEffect(() => {
     if (!enabled) return undefined
     let alive = true
-    const poll = async () => {
-      const events = await fetchEvents(Date.now() - 60 * 1000)
+    const handle = (events) => {
       const map = new Map()
       const cmds = {}
       for (const e of events) {
@@ -59,8 +58,7 @@ export function usePositions({ enabled = true } = {}) {
         setCommands((prev) => ({ ...prev, ...cmds }))
       }
     }
-    poll()
-    const timer = setInterval(poll, POLL_MS)
+    const unsubscribe = subscribeEvents(handle)
     // 心跳：位置没变也要定时广播，否则别人 15 秒后就看不见你
     const beat = setInterval(() => {
       const p = lastPos.current
@@ -68,12 +66,15 @@ export function usePositions({ enabled = true } = {}) {
       publishEvent({ t: 'pos', id: selfId, name: displayName(), owner: isOwner(), x: p.x, z: p.z, at: Date.now() })
     }, 10000)
     const onShow = () => {
-      if (document.visibilityState === 'visible') beat && poll()
+      if (document.visibilityState === 'visible') {
+        beat()
+        pollNow()
+      }
     }
     document.addEventListener('visibilitychange', onShow)
     return () => {
       alive = false
-      clearInterval(timer)
+      unsubscribe?.()
       clearInterval(beat)
       document.removeEventListener('visibilitychange', onShow)
       if (lastPos.current) {

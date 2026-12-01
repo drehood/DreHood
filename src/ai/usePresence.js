@@ -1,7 +1,7 @@
 // 在线状态：走和访客记录同一条 ntfy 公共频道。
 // 每台设备每 15 秒报一次"我还在"，超过 50 秒没报就算离线（退出时也会顺手报一声走）。
 import { useEffect, useRef, useState } from 'react'
-import { fetchEvents, publishEvent } from './houseSync.js'
+import { publishEvent, subscribeEvents, pollNow } from './houseSync.js'
 import { displayName, isOwner, readGuestName } from './owner.js'
 
 const ID_KEY = 'drehood.presence.id'
@@ -53,8 +53,7 @@ export function usePresence({ enabled = true, selfName = null } = {}) {
     ping()
     const pingTimer = setInterval(ping, PING_MS)
 
-    const poll = async () => {
-      const events = await fetchEvents(Date.now() - 3 * 60 * 1000)
+    const handle = (events) => {
       const map = new Map()
       for (const e of events) {
         if (e?.t !== 'presence' || !e.id) continue
@@ -73,13 +72,12 @@ export function usePresence({ enabled = true, selfName = null } = {}) {
       setPeers(list)
     }
 
-    poll()
-    const pollTimer = setInterval(poll, POLL_MS)
+    const unsubscribe = subscribeEvents(handle)
 
     const onVisible = () => {
       if (!document.hidden) {
         ping()
-        poll()
+        pollNow()
       }
     }
     document.addEventListener('visibilitychange', onVisible)
@@ -87,7 +85,7 @@ export function usePresence({ enabled = true, selfName = null } = {}) {
     return () => {
       alive = false
       clearInterval(pingTimer)
-      clearInterval(pollTimer)
+      unsubscribe?.()
       document.removeEventListener('visibilitychange', onVisible)
     }
   }, [enabled, selfId, selfName])

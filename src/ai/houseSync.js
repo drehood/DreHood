@@ -24,7 +24,11 @@ export async function publishEvent(payload) {
 export async function fetchEvents(sinceMs = Date.now() - WINDOW_MS) {
   try {
     const res = await fetch(`${BASE}/json?poll=1&since=${Math.floor(sinceMs / 1000)}`, { cache: 'no-store' })
-    if (!res.ok) return []
+    if (!res.ok) {
+      const empty = []
+      empty.__status = res.status
+      return empty
+    }
     const raw = await res.text()
     const trimmed = raw.trim()
     if (!trimmed) return []
@@ -42,8 +46,68 @@ export async function fetchEvents(sinceMs = Date.now() - WINDOW_MS) {
         /* 跳过不是本协议的消息 */
       }
     }
+    out.__status = res.status
     return out
   } catch {
-    return []
+    const empty = []
+    empty.__status = 0
+    return empty
   }
+}
+
+// 公共频道只允许一个轮询：多开几个定时器会被 ntfy 限流（429），
+// 一旦被限流所有同步都会静默失效（在线、位置、聊天看起来"一起坏了"）。
+const POLL_MS = 4000
+const SLOW_MS = 20000
+const listeners = new Set()
+let timer = null
+let busy = false
+let delay = POLL_MS
+
+async function tick() {
+  if (busy) return
+  busy = true
+  let next = POLL_MS
+  try {
+    const events = await fetchEvents(Date.now() - 180 * 1000)
+    const limited = events.__status === 429 || events.__status === 503
+    if (limited) {
+      next = SLOW_MS
+    } else if (events.length) {
+      for (const fn of listeners) {
+        try {
+          fn(events)
+        } catch {
+          /* 单个订阅者出错不影响别人 */
+        }
+      }
+    }
+  } finally {
+    busy = false
+    delay = next
+    if (listeners.size) timer = setTimeout(tick, delay)
+    else timer = null
+  }
+}
+
+export function subscribeEvents(fn) {
+  listeners.add(fn)
+  if (!timer && !busy) timer = setTimeout(tick, 250)
+  return () => {
+    listeners.delete(fn)
+    if (!listeners.size && timer) {
+      clearTimeout(timer)
+      timer = null
+    }
+  }
+}
+
+// 切回页面时立刻补一次，不用等下一个周期
+export function pollNow() {
+  if (busy) return
+  if (timer) {
+    clearTimeout(timer)
+    timer = null
+  }
+  tick()
 }
