@@ -74,7 +74,14 @@ export async function douyinHot(limit = 6) {
     if (!res.ok) return []
     const data = await res.json()
     const words = Array.isArray(data?.word_list) ? data.word_list : []
-    return words.slice(0, limit).map((w) => String(w.word || '').trim()).filter(Boolean)
+    return words
+      .slice(0, limit)
+      .map((w) => ({
+        word: String(w.word || '').trim(),
+        hot: Number(w.hot_value) || 0,
+        videos: Number(w.video_count) || 0,
+      }))
+      .filter((w) => w.word)
   } catch {
     return []
   }

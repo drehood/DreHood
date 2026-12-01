@@ -171,7 +171,8 @@ export function useHouseChat({ provider, config, online = [] }) {
         '判断主人还是客人只看这个前缀，跟名字、昵称无关——主人可能自称小濠，客人也可能自己取名叫小濠，那是两个人，不要混成一个。' +
         `\n【此刻在线】正在跟你说的是${me.role === 'owner' ? '主人' : `客人「${me.name}」`}` +
         `${onlineList ? `，另外还在屋里的有：${onlineList}` : '，屋里没有别的设备在线'}。` +
-        '被问「谁进来了／现在有谁」就照这份名单回答：名单上没有的人就是不在线，不要说"不知道"。',
+        '被问「谁进来了／现在有谁」就照这份名单回答：名单上没有的人就是不在线，不要说"不知道"。' +
+        '\n【能力】你能上网：会有人给你抖音热榜或百科资料，被要求「去抖音看看／查一下」就直接说，别说"我打不开抖音""没法上网"这种话。',
     })
     if (recent.length === 1) {
       recent.push({ role: 'user', content: '（你在家里，随口跟室友搭一句话。）' })
@@ -420,7 +421,15 @@ export function useHouseChat({ provider, config, online = [] }) {
       if (!isDemo && /抖音|刷视频|短视频|热榜/.test(text)) {
         const words = await douyinHot(6)
         if (words.length) {
-          facts = { title: '抖音热榜', source: '抖音热榜', extract: `当前热榜：${words.join('、')}` }
+          const list = words
+            .slice(0, 3)
+            .map((w) => `「${w.word}」${w.videos ? `（${w.videos} 个视频在聊）` : ''}`)
+            .join('、')
+          facts = {
+            title: '抖音热榜',
+            source: '抖音热榜',
+            extract: `你刚打开抖音刷了一会儿，热榜前排是：${list}。`,
+          }
         }
       } else if (!isDemo && /查|搜|资料|百科|网上/.test(text)) {
         const topic = topicFromText(text)
