@@ -56,6 +56,22 @@ export default function SettingsPanel({ config, houseChat, onUpdate, onReset, on
       lines.push(`③ 正式请求失败 → ${error?.message || String(error)}`)
     }
 
+    try {
+      const res = await fetch('https://ntfy.sh/drehood-house-7c21-live/json?poll=1&since=1', {
+        cache: 'no-store',
+      })
+      lines.push(`④ ntfy.sh → ${res.status}（对照：另一个跨站域名）`)
+    } catch (error) {
+      lines.push(`④ ntfy.sh 也失败 → ${error?.name}: ${error?.message}`)
+    }
+
+    try {
+      const res = await fetch('https://api.github.com/zen', { cache: 'no-store' })
+      lines.push(`⑤ api.github.com → ${res.status}（对照：普通跨站接口）`)
+    } catch (error) {
+      lines.push(`⑤ api.github.com 也失败 → ${error?.name}: ${error?.message}`)
+    }
+
     setProbe({ busy: false, text: lines.join('\n') })
   }
 
