@@ -32,6 +32,15 @@ const PROVIDERS = {
 
 const TURNS = Number(process.env.HOUSE_TURNS || 2)
 
+const readRaw = async () => {
+  try {
+    const data = JSON.parse(await fs.readFile(OUT, 'utf8'))
+    return { count: Array.isArray(data?.lines) ? data.lines.length : 0 }
+  } catch {
+    return { count: 0 }
+  }
+}
+
 const readLog = async () => {
   try {
     const raw = await fs.readFile(OUT, 'utf8')
@@ -54,16 +63,28 @@ const buildMessages = (agent, lines) => {
 }
 
 const postChat = async (provider, body) => {
-  const res = await fetch(`${provider.baseUrl}/chat/completions`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${provider.key}`,
-    },
-    body: JSON.stringify(body),
-  })
-  const text = await res.text()
-  return { res, text }
+  let lastErr
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    try {
+      const res = await fetch(`${provider.baseUrl}/chat/completions`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${provider.key}`,
+        },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(45000),
+      })
+      return { res, text: await res.text() }
+    } catch (err) {
+      // 网络抖动（DNS / 连接被重置）重试两次，别因为一次抖动就空跑一小时
+      lastErr = err
+      const cause = err?.cause?.code || err?.cause?.message || ''
+      console.warn(`第 ${attempt + 1} 次请求网络失败${cause ? `（${cause}）` : ''}，2 秒后重试`)
+      if (attempt < 2) await new Promise((r) => setTimeout(r, 2000))
+    }
+  }
+  throw new Error(`${provider.label} 网络错误：${lastErr?.message || 'fetch failed'}${lastErr?.cause?.code ? `（${lastErr.cause.code}）` : ''}`)
 }
 
 const callModel = async (provider, agent, lines) => {
@@ -78,8 +99,15 @@ const callModel = async (provider, agent, lines) => {
   }
   // 方舟的 deepseek / doubao-seed 默认开深度思考，思维链会吃掉 max_tokens 让正文为空；
   // 闲聊用不着思考，先请求关闭；万一该模型不认这个参数（400），退回不带参数的版本。
-  let { res, text } = await postChat(provider, { ...baseBody, thinking: { type: 'disabled' } })
-  if (res.status === 400 && /think/i.test(text)) {
+  let res, text
+  try {
+    ;({ res, text } = await postChat(provider, { ...baseBody, thinking: { type: 'disabled' } }))
+    if (res.status === 400 && /think/i.test(text)) {
+      ;({ res, text } = await postChat(provider, baseBody))
+    }
+  } catch (err) {
+    // 带 thinking 参数的请求若在网关层被直接断掉，换一条不带参数的请求再试一次
+    console.warn(`带 thinking 参数的请求失败（${err.message}），改用普通请求重试`)
     ;({ res, text } = await postChat(provider, baseBody))
   }
   if (!res.ok) throw new Error(`${provider.label} ${res.status}: ${text.slice(0, 200)}`)
@@ -134,8 +162,14 @@ const main = async () => {
   }
 
   const trimmed = lines.slice(-MAX_LINES)
-  await fs.mkdir(path.dirname(OUT), { recursive: true })
-  await fs.writeFile(OUT, `${JSON.stringify({ updatedAt: Date.now(), lines: trimmed }, null, 2)}\n`, 'utf8')
+  const prev = await readRaw()
+  if (lines.length !== prev.count) {
+    await fs.mkdir(path.dirname(OUT), { recursive: true })
+    await fs.writeFile(OUT, `${JSON.stringify({ updatedAt: Date.now(), lines: trimmed }, null, 2)}\n`, 'utf8')
+  } else {
+    console.log('没有新句子，文件保持不变')
+    return
+  }
   console.log(`写入 ${trimmed.length} 条记录`)
 }
 
