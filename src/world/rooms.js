@@ -114,3 +114,49 @@ export function roomLabel(roomKeyOrAgent) {
 // 住客配置里用的是中文房间名，转成房间 key
 const LABEL_TO_KEY = { 客厅: 'living', 厨房: 'kitchen', 书房: 'study', '卧室 A': 'bedA', '卧室 B': 'bedB', '卧室A': 'bedA', '卧室B': 'bedB' }
 export const roomKeyOfLabel = (label) => LABEL_TO_KEY[String(label || '').trim()] || 'living'
+
+// 从一句聊天里听出"谁去哪间屋"。返回 [{ agentId, room }]，room 为 null 表示放自由
+const ROOM_WORDS = [
+  { key: 'living', words: ['客厅', '起居室'] },
+  { key: 'kitchen', words: ['厨房'] },
+  { key: 'study', words: ['书房', '书桌'] },
+  { key: 'bedA', words: ['卧室a', '卧室 a', '卧a', '卧 a', '卧室一', '卧室1'] },
+  { key: 'bedB', words: ['卧室b', '卧室 b', '卧b', '卧 b', '卧室二', '卧室2'] },
+]
+const MOVE_VERB = /(去|到|回|过去|来|待|呆|待着|走|串|搬|挪|溜)/
+const ALL_WORDS = /(你们|大家|都|一起|全体|全部)/
+
+export function parsePlacement(text, agents = []) {
+  const raw = String(text || '')
+  if (!raw || raw.length > 120) return []
+  const lower = raw.toLowerCase()
+
+  // "回自己屋 / 回房间睡觉"这类，各自回自家
+  const goHome = /(回自己|回各自的|都回|回窝|回床|回去睡|去睡)/.test(raw) && /(屋|房|窝|床)/.test(raw)
+
+  const roomHits = ROOM_WORDS.filter((r) => r.words.some((w) => lower.includes(w)))
+  if (!roomHits.length && !goHome) return []
+  if (!MOVE_VERB.test(raw) && !goHome) return []
+
+  const freeHit = /(随便走|自由活动|想干嘛干嘛|别管他们|放他们自由)/.test(raw)
+
+  // 指到了谁
+  const named = agents.filter((a) => lower.includes(String(a.name).toLowerCase()))
+  let targets = named
+  if (!targets.length && ALL_WORDS.test(raw)) targets = agents
+  if (!targets.length) targets = agents.slice(0, 1) // 没点名也没说"你们"：默认第一位
+  if (!agents.length) return []
+
+  if (freeHit) return targets.map((a) => ({ agentId: a.id, room: null }))
+
+  if (goHome) {
+    return targets.map((a) => ({ agentId: a.id, room: a.homeRoom || 'living' }))
+  }
+
+  // 一句里可能点了两个房间两个人，简单按顺序对上：一人一房
+  const rooms = roomHits.map((r) => r.key)
+  if (rooms.length >= targets.length) {
+    return targets.map((a, i) => ({ agentId: a.id, room: rooms[i] ?? rooms[rooms.length - 1] }))
+  }
+  return targets.map((a, i) => ({ agentId: a.id, room: rooms[i] ?? rooms[0] }))
+}

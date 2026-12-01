@@ -4,6 +4,7 @@ import * as THREE from 'three'
 import { AGENTS } from '../config/agents.js'
 import { createGlowTexture, createLabelTexture } from './textures.js'
 import { DOORS, ROOM_NODES, pathBetween, roomAtHour, roomKeyOfLabel } from './rooms.js'
+import { setLiveRoom } from './liveRooms.js'
 
 // ---------------------------------------------------------------- 布局常量
 // 房子内部范围：x -4.2 ~ 4.2，z -2.95 ~ 2.95，地面 y = 0
@@ -137,7 +138,10 @@ function Agent({ agent, onActivate, command }) {
       if (room && ROOM_NODES[room]) {
         if (room !== roomRef.current) {
           const path = pathBetween(roomRef.current, room, [posRef.current.x, posRef.current.z])
-          if (path.length) pathRef.current = path
+          if (path.length) {
+            pathRef.current = path
+            setLiveRoom(agent.id, roomRef.current, room)
+          }
           roomRef.current = room
         }
         holdUntil.current = now + 5 * 60 * 1000
@@ -152,7 +156,10 @@ function Agent({ agent, onActivate, command }) {
         const want = roomAtHour(agent, new Date().getHours())
         if (want !== roomRef.current) {
           const path = pathBetween(roomRef.current, want, [posRef.current.x, posRef.current.z])
-          if (path.length) pathRef.current = path
+          if (path.length) {
+            pathRef.current = path
+            setLiveRoom(agent.id, roomRef.current, want)
+          }
           roomRef.current = want
         }
       }
@@ -168,6 +175,7 @@ function Agent({ agent, onActivate, command }) {
       const dist = Math.hypot(dx, dz)
       if (dist < 0.06) {
         pathRef.current.shift()
+        if (!pathRef.current.length) setLiveRoom(agent.id, roomRef.current, null)
       } else {
         const step = Math.min(0.45 * Math.min(delta, 0.1), dist)
         pos.x += (dx / dist) * step

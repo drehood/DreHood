@@ -158,7 +158,7 @@ export default function HouseChat({ houseChat, onClose, onOpenVisits, onOpenOnli
         <input
           value={draft}
           onChange={(event) => setDraft(event.target.value)}
-          placeholder="插一句话… 可用 @豆包 指定谁来接"
+          placeholder="插一句话… 「豆包去书房」他就走过去"
           aria-label="在群聊里发消息"
         />
         <button type="submit" className="send-btn" disabled={busy || !draft.trim()} aria-label="发送">

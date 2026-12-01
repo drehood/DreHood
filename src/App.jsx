@@ -9,7 +9,6 @@ import VisitsPanel from './ui/VisitsPanel.jsx'
 import OnlinePanel from './ui/OnlinePanel.jsx'
 import NookFeed from './ui/NookFeed.jsx'
 import HouseChat from './ui/HouseChat.jsx'
-import PlacePanel from './ui/PlacePanel.jsx'
 import LoadingOverlay from './ui/LoadingOverlay.jsx'
 import ErrorBoundary from './ui/ErrorBoundary.jsx'
 import { AI_MODE_META, PROVIDERS } from './ai/provider.js'
@@ -21,9 +20,7 @@ import { useAmbient } from './ai/useAmbient.js'
 import { usePositions } from './ai/usePositions.js'
 import { DEFAULT_SPACE_ID, getSpace, SPACES } from './config/spaces.js'
 import { AGENTS } from './config/agents.js'
-import { ROOM_NODES } from './world/rooms.js'
-
-const ROOM_LABEL = ROOM_NODES
+import { ROOM_NODES, parsePlacement } from './world/rooms.js'
 
 const CORE_GREETING = '核心已激活。你可以问我关于 DreHood 世界的任何事，或者先随便聊聊。'
 
@@ -36,7 +33,7 @@ export default function App() {
   // 支持 ?panel=chat|settings 直接打开面板，方便截图与调试
   const [panel, setPanel] = useState(() => {
     const p = new URLSearchParams(window.location.search).get('panel')
-    return ['chat', 'settings', 'feed', 'house', 'visits', 'online', 'place'].includes(p) ? p : null
+    return ['chat', 'settings', 'feed', 'house', 'visits', 'online'].includes(p) ? p : null
   })
   const [toast, setToast] = useState(null)
   const [resetToken, setResetToken] = useState(0)
@@ -70,6 +67,26 @@ export default function App() {
   }, [space.scene, positions.announce, selfPos.x, selfPos.z])
   // 把"此刻在线"喂给住客，主人问"谁进来了"时他们才知道
   const houseChat = useHouseChat({ provider, config, online: presence.peers, ambient })
+
+  // 聊天里说"豆包去书房"这类话，就直接安排去处（不用额外按钮）
+  const lastCmdAt = useRef(Date.now() - 2000)
+  useEffect(() => {
+    if (space.scene !== 'room') return
+    const lines = houseChat.log ?? []
+    for (const line of lines) {
+      if (!line?.id || line.kind !== 'user') continue
+      const at = line.at ?? 0
+      if (at <= lastCmdAt.current) continue
+      lastCmdAt.current = Math.max(lastCmdAt.current, at)
+      const plans = parsePlacement(line.text, AGENTS)
+      for (const plan of plans) {
+        const who = AGENTS.find((a) => a.id === plan.agentId)?.name ?? '住客'
+        positions.sendCommand(plan.agentId, plan.room)
+        setToast(plan.room ? `${who} 去${ROOM_NODES[plan.room]?.label ?? '那边'}了` : `${who} 恢复自由活动`)
+      }
+    }
+  }, [houseChat.log, space.scene, positions])
+
 
   const mode = AI_MODE_META[config.mode] ?? AI_MODE_META.demo
   const isSheet = panel === 'settings'
@@ -271,18 +288,6 @@ export default function App() {
       )}
 
       {panel === 'feed' && space.scene === 'room' && <NookFeed onClose={() => setPanel(null)} />}
-
-      {panel === 'place' && space.scene === 'room' && (
-        <PlacePanel
-          commands={positions.commands}
-          onSend={(agentId, room) => {
-            positions.sendCommand(agentId, room)
-            const who = AGENTS.find((a) => a.id === agentId)?.name ?? '住客'
-            showToast(room ? `${who} 去${ROOM_LABEL[room]}了` : `${who} 恢复自由活动`)
-          }}
-          onClose={() => setPanel(null)}
-        />
-      )}
 
       {panel === 'house' && space.scene === 'room' && (
         <HouseChat
