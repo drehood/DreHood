@@ -15,14 +15,14 @@ const MAX_LINES = 200
 const PROVIDERS = {
   doubao: {
     label: '豆包',
-    baseUrl: 'https://ark.cn-beijing.volces.com/api/v3',
+    baseUrl: process.env.ARK_BASE_URL || 'https://ark.cn-beijing.volces.com/api/v3',
     model: process.env.ARK_MODEL || 'doubao-seed-2-1-pro-260915',
     key: process.env.ARK_API_KEY,
     agentId: 'doubao',
   },
   deepseek: {
     label: 'DeepSeek',
-    baseUrl: 'https://api.deepseek.com/v1',
+    baseUrl: process.env.DEEPSEEK_BASE_URL || 'https://api.deepseek.com/v1',
     model: process.env.DEEPSEEK_MODEL || 'deepseek-chat',
     key: process.env.DEEPSEEK_API_KEY,
     agentId: 'deepseek',
