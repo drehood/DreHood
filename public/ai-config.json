@@ -1,8 +1,8 @@
 {
-  "_说明": "把小窝用的 API Key 填在下面的 apiKey 里，任何设备打开都会自动接入（这个文件是公开的）。",
+  "_说明": "公共接入配置：填 baseUrl 指向你的代理（proxy/worker.js 部署后的地址），Key 永远不会出现在这个文件里。",
   "mode": "doubao",
   "providers": {
-    "doubao": { "apiKey": "" },
-    "custom": { "apiKey": "" }
+    "doubao": { "apiKey": "proxy" },
+    "custom": { "apiKey": "proxy" }
   }
 }
