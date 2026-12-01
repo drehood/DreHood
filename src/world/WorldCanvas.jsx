@@ -75,7 +75,7 @@ const LIGHT_BY_PHASE = {
   night: { ambient: 0.26, dir: 0.22, warmA: 10, warmB: 8.8, cool: 0.24 },
 }
 
-export default function WorldCanvas({ space, onActivate, onReady, resetToken = 0, phase = 'day' }) {
+export default function WorldCanvas({ space, onActivate, onReady, resetToken = 0, phase = 'day', visitors, self, onFloorPick }) {
   const light = LIGHT_BY_PHASE[phase] ?? LIGHT_BY_PHASE.day
   const controls = useRef(null)
   const cfg = space.camera
@@ -107,7 +107,7 @@ export default function WorldCanvas({ space, onActivate, onReady, resetToken = 0
           <directionalLight position={[-7, 9, -6]} intensity={light.dir} color="#b9d0ff" />
           <pointLight position={[-2.2, 1.05, 1.9]} intensity={light.warmA} distance={5.2} decay={2} color="#ffb066" />
           <pointLight position={[-2.7, 1.1, -2.4]} intensity={light.warmB} distance={4.6} decay={2} color="#ffd9a8" />
-          <NookingScene onActivate={onActivate} />
+          <NookingScene onActivate={onActivate} visitors={visitors} self={self} onFloorPick={onFloorPick} />
         </Suspense>
       ) : (
         <>

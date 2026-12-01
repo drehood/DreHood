@@ -17,6 +17,7 @@ import { useChat } from './ai/useChat.js'
 import { useHouseChat } from './ai/useHouseChat.js'
 import { usePresence } from './ai/usePresence.js'
 import { useAmbient } from './ai/useAmbient.js'
+import { usePositions } from './ai/usePositions.js'
 import { DEFAULT_SPACE_ID, getSpace, SPACES } from './config/spaces.js'
 import { AGENTS } from './config/agents.js'
 
@@ -53,6 +54,9 @@ export default function App() {
   const presence = usePresence({ enabled: space.scene === 'room', selfName: readGuestName() })
   // 真实时间 + 窗外天气：喂给住客，也用来决定屋里开不开灯
   const ambient = useAmbient({ enabled: space.scene === 'room' })
+  // 屋里人的位置：自己点地板走，别人的位置走公共频道同步
+  const positions = usePositions({ enabled: space.scene === 'room' })
+  const [selfPos, setSelfPos] = useState({ x: -1.1, z: 2.25 })
   // 把"此刻在线"喂给住客，主人问"谁进来了"时他们才知道
   const houseChat = useHouseChat({ provider, config, online: presence.peers, ambient })
 
@@ -191,6 +195,14 @@ export default function App() {
           <WorldCanvas
             space={space}
             phase={ambient.phase.key}
+            visitors={positions.others}
+            self={{ ...selfPos, name: isOwner() ? '主人' : readGuestName() || '客人', owner: isOwner() }}
+            onFloorPick={(x, z) => {
+              const clampX = Math.max(-4.05, Math.min(4.05, x))
+              const clampZ = Math.max(-2.85, Math.min(2.85, z))
+              setSelfPos({ x: clampX, z: clampZ })
+              positions.announce(clampX, clampZ)
+            }}
             resetToken={resetToken}
             onActivate={activateScene}
             onReady={() => setBooted(true)}

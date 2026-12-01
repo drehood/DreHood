@@ -3,6 +3,7 @@ import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { AGENTS } from '../config/agents.js'
 import { createGlowTexture, createLabelTexture } from './textures.js'
+import { DOORS, ROOM_NODES, pathBetween, roomAtHour, roomKeyOfLabel } from './rooms.js'
 
 // ---------------------------------------------------------------- 布局常量
 // 房子内部范围：x -4.2 ~ 4.2，z -2.95 ~ 2.95，地面 y = 0
@@ -117,19 +118,64 @@ function Agent({ agent, onActivate }) {
   const glow = useMemo(() => createGlowTexture(), [])
   const label = useMemo(() => createLabelTexture(agent.name, { color: '#fff6e8', border: agent.color }), [agent])
 
-  useFrame(({ clock }) => {
+  // 走位：按作息决定去哪间屋，沿门的折线走过去，到了就在屋里慢慢晃
+  const roomRef = useRef(roomKeyOfLabel(agent.room))
+  const pathRef = useRef([])
+  const posRef = useRef({ x: agent.anchor[0], z: agent.anchor[1] })
+  const planAt = useRef(0)
+  const dirRef = useRef(0)
+
+  useFrame(({ clock }, delta) => {
     const t = clock.getElapsedTime()
-    const a = t * 0.34 + agent.phase
-    const x = agent.anchor[0] + Math.cos(a) * agent.radius * 0.8
-    const z = agent.anchor[1] + Math.sin(a * 1.6) * agent.radius * 0.55
-    const dx = -Math.sin(a) * agent.radius * 0.8
-    const dz = Math.cos(a * 1.6) * agent.radius * 0.55
+    const now = t * 1000
+    if (now - planAt.current > 12000) {
+      planAt.current = now
+      if (!pathRef.current.length) {
+        const want = roomAtHour(agent, new Date().getHours())
+        if (want !== roomRef.current) {
+          const path = pathBetween(roomRef.current, want)
+          if (path.length) pathRef.current = path
+          roomRef.current = want
+        }
+      }
+    }
 
     const g = group.current
-    if (g) {
-      g.position.set(x, 0.02 + Math.sin(t * 2.2 + agent.phase) * 0.014, z)
-      g.rotation.y = Math.atan2(dx, dz)
+    if (!g) return
+    const pos = posRef.current
+    const target = pathRef.current[0]
+    if (target) {
+      const dx = target[0] - pos.x
+      const dz = target[1] - pos.z
+      const dist = Math.hypot(dx, dz)
+      if (dist < 0.06) {
+        pathRef.current.shift()
+      } else {
+        const step = Math.min(0.55 * Math.min(delta, 0.1), dist)
+        pos.x += (dx / dist) * step
+        pos.z += (dz / dist) * step
+        dirRef.current = Math.atan2(dx, dz)
+      }
+    } else {
+      // 在房间中心附近转小圈
+      const node = ROOM_NODES[roomRef.current] || ROOM_NODES.living
+      const a = t * 0.35 + agent.phase
+      const ring = 0.38
+      const tx = node.at[0] + Math.cos(a) * ring
+      const tz = node.at[1] + Math.sin(a) * ring * 0.8
+      const dx = tx - pos.x
+      const dz = tz - pos.z
+      const dist = Math.hypot(dx, dz)
+      if (dist > 0.02) {
+        const step = Math.min(0.18 * Math.min(delta, 0.1), dist)
+        pos.x += (dx / dist) * step
+        pos.z += (dz / dist) * step
+        dirRef.current = Math.atan2(dx, dz)
+      }
     }
+
+    g.position.set(pos.x, 0.02 + Math.sin(t * 2.2 + agent.phase) * 0.014, pos.z)
+    g.rotation.y = dirRef.current
     if (body.current) {
       body.current.rotation.z = Math.sin(t * 2.2 + agent.phase) * 0.05
     }
@@ -196,6 +242,73 @@ function Agent({ agent, onActivate }) {
         <sphereGeometry args={[0.014, 6, 6]} />
         <meshBasicMaterial color="#fff3d8" transparent opacity={0.75} />
       </mesh>
+    </group>
+  )
+}
+
+// ---------------------------------------------------------------- 门
+function Door({ door }) {
+  const [x, z] = door.at
+  const wide = 0.72
+  const h = WALL_H + 0.16
+  return (
+    <group position={[x, 0, z]} rotation={[0, door.rotated ? Math.PI / 2 : 0, 0]}>
+      <Box size={[0.06, h, 0.1]} position={[-wide / 2, h / 2, 0]} color="#8a6a4a" />
+      <Box size={[0.06, h, 0.1]} position={[wide / 2, h / 2, 0]} color="#8a6a4a" />
+      <Box size={[wide + 0.12, 0.08, 0.14]} position={[0, h, 0]} color="#a07a54" />
+      {/* 半开的门板 */}
+      <group position={[-wide / 2, 0, 0]} rotation={[0, -0.9, 0]}>
+        <Box size={[wide * 0.52, h - 0.12, 0.035]} position={[wide * 0.26, (h - 0.12) / 2, 0]} color="#b98a5c" />
+      </group>
+    </group>
+  )
+}
+
+// ---------------------------------------------------------------- 屋里的人（主人 / 客人）
+function Person({ x, z, name, color, tag, scale = 1, glowOn = false }) {
+  const label = useMemo(
+    () => createLabelTexture(name, { color: '#fff6e8', border: color }),
+    [name, color],
+  )
+  const glow = useMemo(() => (glowOn ? createGlowTexture() : null), [glowOn])
+  const aspect = label?.userData?.aspect ?? 3
+  return (
+    <group position={[x, 0.02, z]} scale={scale}>
+      <mesh position={[0, 0.19, 0]}>
+        <capsuleGeometry args={[0.088, 0.1, 6, 12]} />
+        <meshStandardMaterial color={color} roughness={0.55} metalness={0.08} />
+      </mesh>
+      <mesh position={[0, 0.4, 0]}>
+        <sphereGeometry args={[0.108, 16, 16]} />
+        <meshStandardMaterial color={color} roughness={0.5} metalness={0.08} />
+      </mesh>
+      <mesh position={[0, 0.4, 0.098]}>
+        <sphereGeometry args={[0.055, 12, 12]} />
+        <meshStandardMaterial color="#2a2119" roughness={0.4} />
+      </mesh>
+      <mesh position={[0.035, 0.445, 0.092]}>
+        <sphereGeometry args={[0.022, 8, 8]} />
+        <meshStandardMaterial color="#fff6e8" emissive="#fff1d6" emissiveIntensity={0.6} toneMapped={false} />
+      </mesh>
+      <mesh position={[-0.035, 0.445, 0.092]}>
+        <sphereGeometry args={[0.022, 8, 8]} />
+        <meshStandardMaterial color="#fff6e8" emissive="#fff1d6" emissiveIntensity={0.6} toneMapped={false} />
+      </mesh>
+      {glow && (
+        <sprite position={[0, 0.28, 0]} scale={[0.7, 0.7, 1]}>
+          <spriteMaterial map={glow} color={color} transparent opacity={0.45} depthWrite={false} />
+        </sprite>
+      )}
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.004, 0]}>
+        <ringGeometry args={[0.11, 0.15, 24]} />
+        <meshBasicMaterial color={color} transparent opacity={0.6} />
+      </mesh>
+      <sprite position={[0, 0.68, 0]} scale={[0.17 * aspect, 0.17, 1]}>
+        <spriteMaterial map={label} transparent depthWrite={false} depthTest={false} toneMapped={false} />
+      </sprite>
+      {tag && (
+        <Label text={tag} position={[0, 0.52, 0]} height={0.1} tint="#f6efe4" border={color} />
+      )}
     </group>
   )
 }
@@ -467,7 +580,7 @@ function BedroomB() {
 }
 
 // ---------------------------------------------------------------- 房子
-function House({ onActivate }) {
+function House({ onActivate, visitors, self, onFloorPick }) {
   return (
     <group>
       {/* 地基与地板 */}
@@ -552,9 +665,47 @@ function House({ onActivate }) {
         <Label key={room.key} text={room.label} position={[room.at[0], 1.34, room.at[1]]} height={0.34} tint="#fbf5e9" border="rgba(255,196,132,0.55)" />
       ))}
 
+      {DOORS.map((door) => (
+        <Door key={door.key} door={door} />
+      ))}
+
+      {/* 点地板就能走过去（主人/客人自己的小人） */}
+      <mesh
+        rotation={[-Math.PI / 2, 0, 0]}
+        position={[0, 0.012, 0]}
+        onClick={(event) => {
+          event.stopPropagation()
+          onFloorPick?.(event.point.x, event.point.z)
+        }}
+      >
+        <planeGeometry args={[8.3, 5.8]} />
+        <meshBasicMaterial transparent opacity={0} depthWrite={false} />
+      </mesh>
+
       {AGENTS.map((agent) => (
         <Agent key={agent.id} agent={agent} onActivate={onActivate} />
       ))}
+
+      {(visitors || []).map((person) => (
+        <Person
+          key={person.id}
+          x={person.x}
+          z={person.z}
+          name={person.name}
+          color={person.owner ? '#ffa25c' : '#8fb6ff'}
+          tag={person.owner ? '主人' : '访客'}
+        />
+      ))}
+      {self && (
+        <Person
+          x={self.x}
+          z={self.z}
+          name={self.name}
+          color={self.owner ? '#ffcf94' : '#bcd0ff'}
+          tag={self.owner ? '主人' : '访客'}
+          glowOn
+        />
+      )}
     </group>
   )
 }
@@ -610,7 +761,7 @@ function Yard() {
  * 小窝场景：等距剖面小屋 + 四位 AI 住客。
  * 全部几何为低多边形体块，不与真实模型联网，住客的走动是本地动画。
  */
-export default function NookingScene({ onActivate }) {
+export default function NookingScene({ onActivate, visitors, self, onFloorPick }) {
   const glow = useMemo(() => createGlowTexture(), [])
   return (
     <group position={[0, -0.3, 0]}>
@@ -621,7 +772,7 @@ export default function NookingScene({ onActivate }) {
         </mesh>
       )}
       <Yard />
-      <House onActivate={onActivate} />
+      <House onActivate={onActivate} visitors={visitors} self={self} onFloorPick={onFloorPick} />
     </group>
   )
 }
