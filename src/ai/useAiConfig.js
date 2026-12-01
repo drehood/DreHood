@@ -61,8 +61,19 @@ export function useAiConfig() {
           const providers = { ...prev.providers }
           for (const [id, account] of Object.entries(shared.providers ?? {})) {
             if (!account?.apiKey) continue
-            if (providers[id]?.apiKey) continue
-            providers[id] = { ...(providers[id] ?? {}), ...account }
+            const local = providers[id] ?? {}
+            // 公共配置用的是代理占位符：说明整条链路都走代理，本机旧的直连地址要跟着换掉，
+            // 否则设备上残留的旧 baseUrl（比如已不可用的 workers.dev）会一直报错
+            const viaProxy = account.apiKey === 'proxy'
+            if (local.apiKey && !viaProxy) continue
+            if (
+              local.apiKey === account.apiKey &&
+              local.baseUrl === account.baseUrl &&
+              local.model === account.model
+            ) {
+              continue
+            }
+            providers[id] = { ...local, ...account }
             changed = true
           }
           let mode = prev.mode
