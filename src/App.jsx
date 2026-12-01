@@ -57,6 +57,13 @@ export default function App() {
   // 屋里人的位置：自己点地板走，别人的位置走公共频道同步
   const positions = usePositions({ enabled: space.scene === 'room' })
   const [selfPos, setSelfPos] = useState({ x: -1.1, z: 2.25 })
+
+  // 一进屋就把自己的位置报出去，不然另一头一直看不到你
+  useEffect(() => {
+    if (space.scene !== 'room') return undefined
+    const timer = setTimeout(() => positions.announce(selfPos.x, selfPos.z), 900)
+    return () => clearTimeout(timer)
+  }, [space.scene, positions.announce, selfPos.x, selfPos.z])
   // 把"此刻在线"喂给住客，主人问"谁进来了"时他们才知道
   const houseChat = useHouseChat({ provider, config, online: presence.peers, ambient })
 

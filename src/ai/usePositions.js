@@ -26,6 +26,7 @@ export function usePositions({ enabled = true } = {}) {
   if (idRef.current === null) idRef.current = makeId()
   const selfId = idRef.current
   const lastSent = useRef(0)
+  const lastPos = useRef(null)
 
   useEffect(() => {
     if (!enabled) return undefined
@@ -48,9 +49,24 @@ export function usePositions({ enabled = true } = {}) {
     }
     poll()
     const timer = setInterval(poll, POLL_MS)
+    // 心跳：位置没变也要定时广播，否则别人 15 秒后就看不见你
+    const beat = setInterval(() => {
+      const p = lastPos.current
+      if (!p) return
+      publishEvent({ t: 'pos', id: selfId, name: displayName(), owner: isOwner(), x: p.x, z: p.z, at: Date.now() })
+    }, 4000)
+    const onShow = () => {
+      if (document.visibilityState === 'visible') beat && poll()
+    }
+    document.addEventListener('visibilitychange', onShow)
     return () => {
       alive = false
       clearInterval(timer)
+      clearInterval(beat)
+      document.removeEventListener('visibilitychange', onShow)
+      if (lastPos.current) {
+        publishEvent({ t: 'pos', id: selfId, leaving: true, at: Date.now() })
+      }
     }
   }, [enabled, selfId])
 
@@ -59,13 +75,14 @@ export function usePositions({ enabled = true } = {}) {
       const now = Date.now()
       if (now - lastSent.current < 700) return
       lastSent.current = now
+      lastPos.current = { x: Math.round(x * 100) / 100, z: Math.round(z * 100) / 100 }
       publishEvent({
         t: 'pos',
         id: selfId,
         name: displayName(),
         owner: isOwner(),
-        x: Math.round(x * 100) / 100,
-        z: Math.round(z * 100) / 100,
+        x: lastPos.current.x,
+        z: lastPos.current.z,
         at: now,
       })
     },
