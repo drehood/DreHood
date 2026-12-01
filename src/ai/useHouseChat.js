@@ -3,6 +3,7 @@ import { AGENTS } from '../config/agents.js'
 import { providerReady } from './provider.js'
 import { identity } from './owner.js'
 import { fetchEvents, publishEvent } from './houseSync.js'
+import { lookup, topicFromText } from './webLookup.js'
 
 const LOG_KEY = 'drehood.house.log.v1'
 const USAGE_KEY = 'drehood.house.usage.v1'
@@ -125,6 +126,7 @@ export function useHouseChat({ provider, config, online = [] }) {
             kind: full.kind ?? 'chat',
             author: me ? me.name : null,
             role: me ? me.role : null,
+            web: Boolean(full.web),
           },
         })
       }
@@ -144,7 +146,7 @@ export function useHouseChat({ provider, config, online = [] }) {
   )
 
   // 给模型看的历史：署名要写清楚是"主人"还是"客人 某某"，住客才能分得清谁是谁
-  const buildRecent = useCallback((speaker) => {
+  const buildRecent = useCallback((speaker, facts = null) => {
     const labelOf = (line) => {
       if (line.role === 'guest' || line.kind === 'guest') {
         return line.name ? `客人「${line.name}」` : '客人'
@@ -173,6 +175,12 @@ export function useHouseChat({ provider, config, online = [] }) {
     if (recent.length === 1) {
       recent.push({ role: 'user', content: '（你在家里，随口跟室友搭一句话。）' })
     }
+    if (facts?.extract) {
+      recent.push({
+        role: 'user',
+        content: `【网上查到的资料】${facts.extract}（来源：中文维基百科《${facts.title}》）\n回答时可以用上这些；如果跟问题无关，就当没看见，别硬套。`,
+      })
+    }
     // 如果最后一句是人说的，就把"现在要回应谁、什么身份"钉在结尾，防止模型拿历史里的昵称乱认人
     const last = logRef.current[logRef.current.length - 1]
     if (last && (last.kind === 'user' || last.kind === 'owner' || last.kind === 'guest')) {
@@ -200,10 +208,10 @@ export function useHouseChat({ provider, config, online = [] }) {
   )
 
   const askAgent = useCallback(
-    async (speaker, { demoText } = {}) => {
+    async (speaker, { demoText, facts = null } = {}) => {
       const reply = isDemo
         ? demoText ?? pick(speaker.demoLines ?? ['（嗯，先不说什么。）'])
-        : await provider.send({ messages: buildRecent(speaker), agent: speaker, roomChat: true })
+        : await provider.send({ messages: buildRecent(speaker, facts), agent: speaker, roomChat: true })
       let text = String(reply ?? '').trim()
       // 模型偶尔会模仿历史里的署名，自己回复也带上「豆包：」，这里统一去掉
       text = text.replace(new RegExp(`^${speaker.name}\\s*[：:]\\s*`), '').trim()
@@ -269,6 +277,94 @@ export function useHouseChat({ provider, config, online = [] }) {
     [appendLine, askAgent, bumpUsage, isDemo, readyAgents, rules.maxCallsPerDay, rules.turns],
   )
 
+  // 出门转转：住客自己挑个话题，去网上看一眼，再回来跟屋里人说
+  const browse = useCallback(async () => {
+    if (running.current) return false
+    const pool = readyAgents()
+    if (!pool.length) {
+      setLastError('还没有住客配置好模型')
+      return false
+    }
+    const u = normalizeUsage(usageRef.current)
+    const maxDay = clamp(rules.maxCallsPerDay, 4, 200, 40)
+    const cost = isDemo ? 0 : 2
+    if (!isDemo && u.dayCalls + cost > maxDay) {
+      setLastError('今天的调用额度不够让他们出门了，先歇一歇')
+      return false
+    }
+
+    const speaker = pool[pairCursor.current++ % pool.length]
+    running.current = true
+    setBusy(true)
+    setLastError(null)
+    try {
+      let topic = ''
+      if (isDemo) {
+        topic = ['南极的企鹅', '咖啡因为什么提神', '极光怎么形成'][pairCursor.current % 3]
+      } else {
+        const raw = await provider.send({
+          messages: [
+            {
+              role: 'user',
+              content: '你现在想出门上网逛逛。挑一个你最近好奇、维基百科一定查得到的话题，只输出话题名，不超过 10 个字，不要解释。',
+            },
+          ],
+          agent: speaker,
+        })
+        topic = String(raw || '')
+          .replace(/[「」"“”《》]/g, '')
+          .split(/\n|。|，/)[0]
+          .trim()
+          .slice(0, 18)
+      }
+
+      const found = await lookup(topic)
+      if (!found) {
+        appendLine({
+          agentId: speaker.id,
+          name: speaker.name,
+          color: speaker.color,
+          text: `刚想查「${topic || '点东西'}」，网上没翻到靠谱的说法，先记着。`,
+          demo: isDemo,
+          web: true,
+        })
+        if (!isDemo) bumpUsage(1)
+        return true
+      }
+
+      const reply = isDemo
+        ? `我刚看到：${found.extract.slice(0, 80)}`
+        : await provider.send({
+            messages: [
+              {
+                role: 'user',
+                content: `你刚上网看到这段：${found.extract}（来源：中文维基百科《${found.title}》）\n用一两句口语跟屋里人说说你看到的东西，别提"维基百科"这个词，像随口聊天。`,
+              },
+            ],
+            agent: speaker,
+            roomChat: true,
+          })
+      if (!isDemo) bumpUsage(2)
+      appendLine({
+        agentId: speaker.id,
+        name: speaker.name,
+        color: speaker.color,
+        text: String(reply || '').trim(),
+        demo: isDemo,
+        web: true,
+      })
+      return true
+    } catch (err) {
+      if (!isDemo) bumpUsage(1)
+      setLastError(err?.message || '出门转转失败')
+      failAt.current = Date.now()
+      return false
+    } finally {
+      running.current = false
+      setBusy(false)
+    }
+  }, [appendLine, bumpUsage, isDemo, provider, readyAgents, rules.maxCallsPerDay])
+
   // 你在同一个频道里说话：落一条"你"的发言，再让一位住客接一句
   const say = useCallback(
     async (rawText) => {
@@ -294,11 +390,24 @@ export function useHouseChat({ provider, config, online = [] }) {
       const mentioned = pool.find((agent) => text.includes(`@${agent.name}`))
       const speaker = mentioned ?? pool[pairCursor.current++ % pool.length]
 
+      // 话里带"查/搜/资料"就先去网上翻一下，翻不到就算了
+      let facts = null
+      if (!isDemo && /查|搜|资料|百科|网上/.test(text)) {
+        const topic = topicFromText(text)
+        if (topic) {
+          try {
+            facts = await lookup(topic)
+          } catch {
+            facts = null
+          }
+        }
+      }
+
       running.current = true
       setBusy(true)
       setLastError(null)
       try {
-        const reply = await askAgent(speaker)
+        const reply = await askAgent(speaker, { facts })
         if (!isDemo) bumpUsage(1)
         appendLine({
           agentId: speaker.id,
@@ -406,6 +515,7 @@ export function useHouseChat({ provider, config, online = [] }) {
         color: isUserLine ? (fromOwner ? '#ffa25c' : 'rgba(140,180,255,0.55)') : line.color,
         text: line.text,
         kind: isUserLine ? (fromOwner ? 'owner' : 'guest') : line.kind ?? 'chat',
+        web: Boolean(line.web),
         fromFeed: true,
       })
     }
@@ -483,6 +593,7 @@ export function useHouseChat({ provider, config, online = [] }) {
     refreshFeed: mergeFeed,
     logVisit,
     runNow: () => runConversation({ manual: true }),
+    browse,
     say,
     addWelcome,
     readyAgents,

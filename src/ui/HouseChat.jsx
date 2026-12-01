@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowUp, Coffee, Loader2, MessageCircle, Play, Radio, Trash2, Users, X } from 'lucide-react'
+import { ArrowUp, Coffee, Compass, Loader2, MessageCircle, Play, Radio, Trash2, Users, X } from 'lucide-react'
 import { isOwner, readGuestName } from '../ai/owner.js'
 
 const timeLabel = (at) => {
@@ -16,7 +16,7 @@ const sinceLabel = (at) => {
 }
 
 export default function HouseChat({ houseChat, onClose, onOpenVisits, onOpenOnline }) {
-  const { log, busy, lastError, clearLog, runNow, say, stats } = houseChat
+  const { log, busy, lastError, clearLog, runNow, browse, say, stats } = houseChat
   const [draft, setDraft] = useState('')
   const listRef = useRef(null)
 
@@ -117,6 +117,7 @@ export default function HouseChat({ houseChat, onClose, onOpenVisits, onOpenOnli
                         {line.kind === 'welcome' && <span className="house-tag">回来啦</span>}
                         {line.kind === 'guest' && <span className="house-tag">访客</span>}
                         {line.kind === 'owner' && <span className="house-tag house-tag--owner">主人</span>}
+                        {line.web && <span className="house-tag">刚出门回来</span>}
                         {line.demo && <span className="house-tag">演示</span>}
                         <span>{timeLabel(line.at)}</span>
                       </div>
@@ -173,6 +174,12 @@ export default function HouseChat({ houseChat, onClose, onOpenVisits, onOpenOnli
             <Play size={14} />
             让他们现在聊一段
           </button>
+          {browse && (
+            <button type="button" className="ghost-btn" onClick={browse} disabled={busy}>
+              <Compass size={14} />
+              出门转转
+            </button>
+          )}
           <button type="button" className="ghost-btn" onClick={clearLog}>
             <Trash2 size={14} />
             清空记录
