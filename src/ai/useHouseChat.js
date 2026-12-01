@@ -63,7 +63,12 @@ export function useHouseChat({ provider, config }) {
     const me = identity()
     return readJson(LOG_KEY, []).map((line) =>
       line.kind === 'user' && !line.role
-        ? { ...line, role: me.role, author: line.author ?? me.name }
+        ? {
+            ...line,
+            role: me.role,
+            author: line.author ?? me.name,
+            name: line.name === '你' || !line.name ? me.name : line.name,
+          }
         : line,
     )
   })
@@ -97,7 +102,9 @@ export function useHouseChat({ provider, config }) {
       const full = { id: uid(), at: Date.now(), ...line }
       // 自己发的话也要把身份写进本机记录，否则模型会把它当成"主人"说的
       const me = full.kind === 'user' ? identity() : null
-      const stored = me ? { ...full, author: me.name, role: me.role } : full
+      const stored = me
+        ? { ...full, name: me.name, author: me.name, role: me.role }
+        : full
       const next = [...logRef.current, stored].slice(-MAX_LOG)
       persistLog(next)
       // 同步到公共频道，让别的设备也能看到这段对话（welcome 属于私人口吻，不广播）
@@ -270,7 +277,7 @@ export function useHouseChat({ provider, config }) {
         return false
       }
 
-      appendLine({ agentId: null, name: '你', kind: 'user', text })
+      appendLine({ agentId: null, kind: 'user', text })
 
       // 支持 @名字 指定谁来接话，没指定就轮流来
       const mentioned = pool.find((agent) => text.includes(`@${agent.name}`))

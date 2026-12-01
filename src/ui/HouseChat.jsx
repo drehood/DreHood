@@ -104,7 +104,12 @@ export default function HouseChat({ houseChat, onClose, onOpenVisits, onOpenOnli
                 {isUser ? (
                   <div className="house-bubble house-bubble--me">
                     <div className="house-meta">
-                      <strong>你</strong>
+                      <strong>{line.name && line.name !== '你' ? line.name : readGuestName() || '客人'}</strong>
+                      {isOwner() ? (
+                        <span className="house-tag house-tag--owner">主人</span>
+                      ) : (
+                        <span className="house-tag">访客</span>
+                      )}
                       <span>{timeLabel(line.at)}</span>
                     </div>
                     <p>{line.text}</p>
