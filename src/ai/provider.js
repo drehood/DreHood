@@ -161,7 +161,7 @@ function createRemoteProvider(config) {
           },
           body: JSON.stringify({
             model,
-            ...(model.startsWith('deepseek') ? { thinking: { type: 'disabled' } } : {}),
+            ...(isArkEndpoint(baseUrl) ? { thinking: { type: 'disabled' } } : {}),
             temperature: Number(config.temperature) || 0.7,
             messages: [{ role: 'system', content: system }, ...messages],
           }),
@@ -182,7 +182,8 @@ function createRemoteProvider(config) {
         }
 
         const data = await res.json()
-        const content = data?.choices?.[0]?.message?.content
+        const msg = data?.choices?.[0]?.message ?? {}
+        const content = msg.content || msg.reasoning_content
         if (!content) throw new Error('接口响应中没有可用的回复内容')
         return String(content).trim()
       } catch (err) {

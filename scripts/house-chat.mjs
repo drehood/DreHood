@@ -53,27 +53,52 @@ const buildMessages = (agent, lines) => {
   return recent
 }
 
-const callModel = async (provider, agent, lines) => {
+const postChat = async (provider, body) => {
   const res = await fetch(`${provider.baseUrl}/chat/completions`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${provider.key}`,
     },
-    body: JSON.stringify({
-      model: provider.model,
-      temperature: 0.8,
-      max_tokens: 200,
-      // 方舟的 deepseek 默认开深度思考，会额外烧思维链 token；闲聊用不着，关掉省一半额度。
-      ...(provider.model.startsWith('deepseek') ? { thinking: { type: 'disabled' } } : {}),
-      messages: [{ role: 'system', content: buildPersonaPrompt(agent, { roomChat: true }) }, ...buildMessages(agent, lines)],
-    }),
+    body: JSON.stringify(body),
   })
   const text = await res.text()
+  return { res, text }
+}
+
+const callModel = async (provider, agent, lines) => {
+  const baseBody = {
+    model: provider.model,
+    temperature: 0.8,
+    max_tokens: 300,
+    messages: [
+      { role: 'system', content: buildPersonaPrompt(agent, { roomChat: true }) },
+      ...buildMessages(agent, lines),
+    ],
+  }
+  // 方舟的 deepseek / doubao-seed 默认开深度思考，思维链会吃掉 max_tokens 让正文为空；
+  // 闲聊用不着思考，先请求关闭；万一该模型不认这个参数（400），退回不带参数的版本。
+  let { res, text } = await postChat(provider, { ...baseBody, thinking: { type: 'disabled' } })
+  if (res.status === 400 && /think/i.test(text)) {
+    ;({ res, text } = await postChat(provider, baseBody))
+  }
   if (!res.ok) throw new Error(`${provider.label} ${res.status}: ${text.slice(0, 200)}`)
-  const data = JSON.parse(text)
-  const reply = data?.choices?.[0]?.message?.content
-  if (!reply) throw new Error(`${provider.label} 返回空内容`)
+
+  let data
+  try {
+    data = JSON.parse(text)
+  } catch {
+    throw new Error(`${provider.label} 返回非 JSON：${text.slice(0, 160)}`)
+  }
+  const choice = data?.choices?.[0] ?? {}
+  const reply = choice?.message?.content || choice?.message?.reasoning_content
+  if (!reply) {
+    throw new Error(
+      `${provider.label} 返回空内容（finish_reason=${choice?.finish_reason ?? '?'}, usage=${JSON.stringify(
+        data?.usage ?? {},
+      )}）`,
+    )
+  }
   return String(reply).trim()
 }
 
