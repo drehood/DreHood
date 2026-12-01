@@ -1,8 +1,16 @@
 {
-  "_说明": "公共接入配置：填 baseUrl 指向你的代理（proxy/worker.js 部署后的地址），Key 永远不会出现在这个文件里。",
+  "_说明": "公共接入配置：所有请求都走 Cloudflare Worker 代理（proxy/worker.js），方舟 Key 存在 Worker 的加密变量里，这个文件里永远没有 Key。",
   "mode": "doubao",
   "providers": {
-    "doubao": { "apiKey": "proxy" },
-    "custom": { "apiKey": "proxy" }
+    "doubao": {
+      "apiKey": "proxy",
+      "baseUrl": "https://drehood-proxy.2476594801.workers.dev/api/v3",
+      "model": "doubao-seed-2-1-pro-260915"
+    },
+    "custom": {
+      "apiKey": "proxy",
+      "baseUrl": "https://drehood-proxy.2476594801.workers.dev/api/v3",
+      "model": "deepseek-v4-pro-ga-260813"
+    }
   }
 }

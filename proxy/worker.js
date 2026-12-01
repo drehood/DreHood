@@ -36,7 +36,18 @@ export default {
     if (!allow) return json(403, { error: { message: 'origin not allowed' } }, headers)
     if (!env.ARK_API_KEY) return json(500, { error: { message: 'ARK_API_KEY not configured' } }, headers)
 
-    const body = await request.text()
+    let body = await request.text()
+    // 页面把 baseUrl 指向本 Worker，isArkEndpoint 判断不到方舟域名，所以由代理统一关掉深度思考
+    try {
+      const payload = JSON.parse(body)
+      if (payload && typeof payload === 'object') {
+        payload.thinking = { type: 'disabled' }
+        if (!payload.max_tokens) payload.max_tokens = 512
+        body = JSON.stringify(payload)
+      }
+    } catch {
+      /* 不是 JSON 就原样转发 */
+    }
     const upstream = await fetch(UPSTREAM, {
       method: 'POST',
       headers: {
