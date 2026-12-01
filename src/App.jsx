@@ -90,7 +90,8 @@ export default function App() {
     welcomedFor.current = spaceId
     const owner = claimOwnerFromUrl() || isOwner()
     if (!owner && Math.random() >= 0.5) return
-    const pool = houseChat.readyAgents()
+    // 欢迎语是本地的，不用调模型；所以即使这台设备没配 Key（比如客人的手机），也照样有人打招呼
+    const pool = AGENTS.filter((agent) => agent.welcomeLines?.length)
     if (!pool.length) return
     const agent = pool[Math.floor(Math.random() * pool.length)]
     const text = houseChat.addWelcome(agent, { owner })
