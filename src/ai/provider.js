@@ -190,7 +190,7 @@ function createRemoteProvider(config) {
         if (err?.name === 'AbortError') throw new Error('请求超时（45 秒），请检查接口地址是否可访问')
         if (err?.message?.includes('Failed to fetch')) {
           throw new Error(
-            '无法连接接口：可能是地址不通，或浏览器被 CORS 拦截。可改用自建代理或本地模型。',
+            `无法连接 ${baseUrl}/chat/completions：${err.name || 'Error'} ${err.message || ''}（地址不通或被跨域拦截）`,
           )
         }
         throw err
