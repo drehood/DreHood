@@ -47,10 +47,11 @@ export default function App() {
 
   const { config, update, reset, provider } = useAiConfig()
   const chat = useChat(provider)
-  const houseChat = useHouseChat({ provider, config })
 
   const space = getSpace(spaceId)
   const presence = usePresence({ enabled: space.scene === 'room', selfName: readGuestName() })
+  // 把"此刻在线"喂给住客，主人问"谁进来了"时他们才知道
+  const houseChat = useHouseChat({ provider, config, online: presence.peers })
 
   const mode = AI_MODE_META[config.mode] ?? AI_MODE_META.demo
   const isSheet = panel === 'settings'

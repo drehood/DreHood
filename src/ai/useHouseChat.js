@@ -57,7 +57,7 @@ const clamp = (value, min, max, fallback) => {
   return Math.min(max, Math.max(min, Math.round(n)))
 }
 
-export function useHouseChat({ provider, config }) {
+export function useHouseChat({ provider, config, online = [] }) {
   const [log, setLog] = useState(() => {
     // 老记录里自己发的话没有身份标记，按当前设备身份补上，免得访客的话被当成主人说的
     const me = identity()
@@ -81,6 +81,10 @@ export function useHouseChat({ provider, config }) {
   const running = useRef(false)
   const failAt = useRef(0)
   const pairCursor = useRef(0)
+
+  // 在线名单（主人和客人都会在这里），供住客回答"谁进来了"
+  const onlineRef = useRef(online)
+  onlineRef.current = Array.isArray(online) ? online : []
 
   const rules = config.autoChat ?? {}
   const isDemo = config.mode === 'demo'
@@ -152,12 +156,19 @@ export function useHouseChat({ provider, config }) {
       role: line.agentId && line.agentId === speaker.id ? 'assistant' : 'user',
       content: `${labelOf(line)}：${line.text}`,
     }))
-    // 身份约定放在最前面，压过历史里"叫我小濠"之类的旧记忆
+    // 身份约定 + 此刻在线名单放在最前面：既压过历史里"叫我小濠"之类的旧记忆，也让住客知道谁在屋里
+    const me = identity()
+    const onlineList = onlineRef.current
+      .map((p) => (p.owner ? '主人' : `客人「${p.name || '客人'}」`))
+      .join('、')
     recent.unshift({
       role: 'user',
       content:
         '【身份约定】每句开头的署名就是身份：写「主人」的是小窝主理人；写「客人「某某」」的是访客某某。' +
-        '判断主人还是客人只看这个前缀，跟名字、昵称无关——主人可能自称小濠，客人也可能自己取名叫小濠，那是两个人，不要混成一个。',
+        '判断主人还是客人只看这个前缀，跟名字、昵称无关——主人可能自称小濠，客人也可能自己取名叫小濠，那是两个人，不要混成一个。' +
+        `\n【此刻在线】正在跟你说的是${me.role === 'owner' ? '主人' : `客人「${me.name}」`}` +
+        `${onlineList ? `，另外还在屋里的有：${onlineList}` : '，屋里没有别的设备在线'}。` +
+        '被问「谁进来了／现在有谁」就照这份名单回答：名单上没有的人就是不在线，不要说"不知道"。',
     })
     if (recent.length === 1) {
       recent.push({ role: 'user', content: '（你在家里，随口跟室友搭一句话。）' })
