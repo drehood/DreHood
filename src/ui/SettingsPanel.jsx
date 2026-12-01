@@ -48,9 +48,20 @@ export default function SettingsPanel({ config, onUpdate, onReset, onClose }) {
         {mode !== 'demo' && (
           <>
             <div className="field">
-              <label htmlFor="ai-base-url">
-                接口地址{meta?.short ? `（${meta.short}）` : ''}
-              </label>
+              <div className="field-head">
+                <label htmlFor="ai-base-url">
+                  接口地址{meta?.short ? `（${meta.short}）` : ''}
+                </label>
+                <button
+                  type="button"
+                  className="mini-btn"
+                  onClick={() =>
+                    patchAccount({ baseUrl: meta?.baseUrl ?? '', model: meta?.model ?? '' })
+                  }
+                >
+                  填入推荐默认
+                </button>
+              </div>
               <input
                 id="ai-base-url"
                 type="url"
@@ -90,7 +101,7 @@ export default function SettingsPanel({ config, onUpdate, onReset, onClose }) {
                 spellCheck={false}
                 value={account.apiKey ?? ''}
                 onChange={(event) => patchAccount({ apiKey: event.target.value })}
-                placeholder={mode === 'custom' ? '本地模型通常留空' : 'sk-… / Ark API Key'}
+                placeholder={mode === 'custom' ? 'sk-… / 自定义端点 Key（本地模型可留空）' : 'sk-… / Ark API Key'}
               />
               <p className="field-hint">
                 {meta?.keyHint}
