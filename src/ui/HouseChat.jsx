@@ -62,12 +62,6 @@ export default function HouseChat({ houseChat, onClose, onOpenVisits, onOpenOnli
         </div>
       </header>
 
-      <div className="house-identity">
-        {isOwner()
-          ? '你是主人 · 你说的话会标「主人」'
-          : `你是访客「${readGuestName() || '客人'}」· 想用主人身份说话，在链接后加 ?owner=1 打开一次`}
-      </div>
-
       <div className="house-list" ref={listRef}>
         {log.length === 0 && (
           <div className="house-empty">
