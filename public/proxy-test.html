@@ -17,6 +17,7 @@
     <p class="hint">依次点两个按钮，把下面输出截图发给豆包。</p>
     <button id="get">① 测试 GET</button>
     <button id="post">② 测试 POST</button>
+    <button id="hosts">③ 测试备用域名</button>
     <pre id="out">等待测试…</pre>
     <script>
       const BASE = 'https://drehood-proxy.2476594801.workers.dev/api/v3'
@@ -35,6 +36,28 @@
           log('正文：' + body)
         } catch (e) {
           log(`报错 ${e.name}：${e.message}  耗时 ${Math.round(performance.now() - t0)}ms`)
+        }
+      }
+
+      document.getElementById('hosts').onclick = async () => {
+        const HOSTS = [
+          ['cloudflare workers', 'https://drehood-proxy.2476594801.workers.dev'],
+          ['cloudflare pages', 'https://pages.dev'],
+          ['deno deploy', 'https://deno.dev'],
+          ['netlify', 'https://www.netlify.app'],
+          ['vercel', 'https://vercel.app'],
+          ['ntfy', 'https://ntfy.sh'],
+          ['github api', 'https://api.github.com'],
+        ]
+        out.textContent = '[可达性测试] 用 no-cors 只测网络层，不涉及跨域'
+        for (const [name, url] of HOSTS) {
+          const t0 = performance.now()
+          try {
+            await fetch(url, { mode: 'no-cors', cache: 'no-store' })
+            log(`✓ ${name} 可达（${Math.round(performance.now() - t0)}ms）`)
+          } catch (e) {
+            log(`✗ ${name} 不通：${e.name}`)
+          }
         }
       }
 
