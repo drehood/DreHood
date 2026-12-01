@@ -1,16 +1,14 @@
-import { Activity, Coffee, Compass, Focus, MessageSquare, Settings2, Sparkles, Users } from 'lucide-react'
+import { Activity, Coffee, Focus, MessageSquare, Settings2, Sparkles } from 'lucide-react'
 
 const ITEMS = [
   { id: 'chat', label: 'AI 对话', icon: MessageSquare },
   { id: 'feed', label: '小窝动态', icon: Activity },
   { id: 'house', label: '住客聊天', icon: Coffee },
-  { id: 'duet', label: '住客对谈', icon: Users },
-  { id: 'explore', label: '世界探索', icon: Compass },
   { id: 'settings', label: '设置', icon: Settings2 },
 ]
 
 export default function SideDock({ active, onSelect, onResetView, showFeed = false }) {
-  const items = ITEMS.filter((item) => (['feed', 'duet', 'house'].includes(item.id) ? showFeed : true))
+  const items = ITEMS.filter((item) => (['feed', 'house'].includes(item.id) ? showFeed : true))
   return (
     <nav className="dock" aria-label="世界导航">
       <div className="dock-group">

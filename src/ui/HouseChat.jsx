@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowUp, Coffee, Loader2, MessageCircle, Play, Trash2, Users, X } from 'lucide-react'
+import { ArrowUp, Coffee, Loader2, MessageCircle, Play, Radio, Trash2, Users, X } from 'lucide-react'
 import { isOwner } from '../ai/owner.js'
 
 const timeLabel = (at) => {
@@ -15,7 +15,7 @@ const sinceLabel = (at) => {
   return `${Math.floor(mins / 60)} 小时前聊过`
 }
 
-export default function HouseChat({ houseChat, onClose, onOpenVisits }) {
+export default function HouseChat({ houseChat, onClose, onOpenVisits, onOpenOnline }) {
   const { log, busy, lastError, clearLog, runNow, say, stats } = houseChat
   const [draft, setDraft] = useState('')
   const listRef = useRef(null)
@@ -46,6 +46,11 @@ export default function HouseChat({ houseChat, onClose, onOpenVisits }) {
           </div>
         </div>
         <div className="panel-head-actions">
+          {isOwner() && onOpenOnline && (
+            <button type="button" className="icon-btn" onClick={onOpenOnline} aria-label="此刻在线">
+              <Radio size={18} />
+            </button>
+          )}
           {isOwner() && onOpenVisits && (
             <button type="button" className="icon-btn" onClick={onOpenVisits} aria-label="谁来过小窝">
               <Users size={18} />

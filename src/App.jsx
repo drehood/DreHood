@@ -3,19 +3,19 @@ import WorldCanvas from './world/WorldCanvas.jsx'
 import TopBar from './ui/TopBar.jsx'
 import SideDock from './ui/SideDock.jsx'
 import ChatPanel from './ui/ChatPanel.jsx'
-import ExplorePanel from './ui/ExplorePanel.jsx'
 import SettingsPanel from './ui/SettingsPanel.jsx'
 import { claimOwnerFromUrl, isOwner, readGuestName, setGuestName } from './ai/owner.js'
 import VisitsPanel from './ui/VisitsPanel.jsx'
+import OnlinePanel from './ui/OnlinePanel.jsx'
 import NookFeed from './ui/NookFeed.jsx'
 import HouseChat from './ui/HouseChat.jsx'
-import DuetPanel from './ui/DuetPanel.jsx'
 import LoadingOverlay from './ui/LoadingOverlay.jsx'
 import ErrorBoundary from './ui/ErrorBoundary.jsx'
 import { AI_MODE_META, PROVIDERS } from './ai/provider.js'
 import { useAiConfig } from './ai/useAiConfig.js'
 import { useChat } from './ai/useChat.js'
 import { useHouseChat } from './ai/useHouseChat.js'
+import { usePresence } from './ai/usePresence.js'
 import { DEFAULT_SPACE_ID, getSpace, SPACES } from './config/spaces.js'
 import { AGENTS } from './config/agents.js'
 
@@ -27,10 +27,10 @@ export default function App() {
     const id = new URLSearchParams(window.location.search).get('space')
     return SPACES.some((s) => s.id === id && s.status === 'active') ? id : DEFAULT_SPACE_ID
   })
-  // 支持 ?panel=chat|explore|settings 直接打开面板，方便截图与调试
+  // 支持 ?panel=chat|settings 直接打开面板，方便截图与调试
   const [panel, setPanel] = useState(() => {
     const p = new URLSearchParams(window.location.search).get('panel')
-    return ['chat', 'explore', 'settings', 'feed', 'duet', 'house', 'visits'].includes(p) ? p : null
+    return ['chat', 'settings', 'feed', 'house', 'visits', 'online'].includes(p) ? p : null
   })
   const [toast, setToast] = useState(null)
   const [resetToken, setResetToken] = useState(0)
@@ -50,9 +50,10 @@ export default function App() {
   const houseChat = useHouseChat({ provider, config })
 
   const space = getSpace(spaceId)
+  const presence = usePresence({ enabled: space.scene === 'room', selfName: readGuestName() })
 
   const mode = AI_MODE_META[config.mode] ?? AI_MODE_META.demo
-  const isSheet = panel === 'explore' || panel === 'settings'
+  const isSheet = panel === 'settings'
 
   useEffect(() => {
     if (!toast) return
@@ -220,6 +221,7 @@ export default function App() {
           houseChat={houseChat}
           onClose={() => setPanel(null)}
           onOpenVisits={() => setPanel('visits')}
+          onOpenOnline={() => setPanel('online')}
         />
       )}
 
@@ -231,22 +233,8 @@ export default function App() {
         />
       )}
 
-      {panel === 'duet' && space.scene === 'room' && (
-        <DuetPanel
-          provider={provider}
-          config={config}
-          onClose={() => setPanel(null)}
-          onOpenSettings={() => setPanel('settings')}
-        />
-      )}
-
-      {panel === 'explore' && (
-        <ExplorePanel
-          spaces={SPACES}
-          currentId={spaceId}
-          onSelect={selectSpace}
-          onClose={() => setPanel(null)}
-        />
+      {panel === 'online' && isOwner() && (
+        <OnlinePanel peers={presence.peers} onClose={() => setPanel(null)} />
       )}
 
       {panel === 'settings' && (

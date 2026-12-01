@@ -3,10 +3,18 @@ import { isOwner, setOwner } from '../ai/owner.js'
 import { AI_MODE_META, PROVIDERS, createProvider, providerReady } from '../ai/provider.js'
 import { AGENTS } from '../config/agents.js'
 
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 export default function SettingsPanel({ config, houseChat, onUpdate, onReset, onClose }) {
   const [owner, setOwnerState] = useState(isOwner)
+  const readonly = !isOwner()
+  const bodyRef = useRef(null)
+
+  // 不是主人时整块设成 inert：能看能滑，但点不动、改不了
+  useEffect(() => {
+    if (bodyRef.current) bodyRef.current.inert = readonly
+  }, [readonly])
+
   const mode = config.mode
   const account = config.providers?.[mode] ?? {}
   const meta = PROVIDERS[mode]
@@ -90,7 +98,13 @@ export default function SettingsPanel({ config, houseChat, onUpdate, onReset, on
         </button>
       </header>
 
-      <div className="settings-body">
+      <div className="settings-body" ref={bodyRef}>
+        {readonly && (
+          <p className="settings-lock">
+            这台设备不是小屋主人，只能查看设置，改动会被忽略。想自己调，请在主人那台设备上操作，或用带
+            <code>?owner=1</code> 的链接认领主人身份。
+          </p>
+        )}
         <fieldset className="field-group">
           <legend>AI 模式</legend>
           <div className="mode-grid" role="radiogroup" aria-label="AI 模式">
