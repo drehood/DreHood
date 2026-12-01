@@ -58,7 +58,15 @@ const clamp = (value, min, max, fallback) => {
 }
 
 export function useHouseChat({ provider, config }) {
-  const [log, setLog] = useState(() => readJson(LOG_KEY, []))
+  const [log, setLog] = useState(() => {
+    // 老记录里自己发的话没有身份标记，按当前设备身份补上，免得访客的话被当成主人说的
+    const me = identity()
+    return readJson(LOG_KEY, []).map((line) =>
+      line.kind === 'user' && !line.role
+        ? { ...line, role: me.role, author: line.author ?? me.name }
+        : line,
+    )
+  })
   const [usage, setUsage] = useState(() => normalizeUsage(readJson(USAGE_KEY, null)))
   const [busy, setBusy] = useState(false)
   const [lastError, setLastError] = useState(null)
@@ -87,11 +95,13 @@ export function useHouseChat({ provider, config }) {
   const appendLine = useCallback(
     (line) => {
       const full = { id: uid(), at: Date.now(), ...line }
-      const next = [...logRef.current, full].slice(-MAX_LOG)
+      // 自己发的话也要把身份写进本机记录，否则模型会把它当成"主人"说的
+      const me = full.kind === 'user' ? identity() : null
+      const stored = me ? { ...full, author: me.name, role: me.role } : full
+      const next = [...logRef.current, stored].slice(-MAX_LOG)
       persistLog(next)
       // 同步到公共频道，让别的设备也能看到这段对话（welcome 属于私人口吻，不广播）
       if (!full.fromFeed && !full.demo && full.kind !== 'welcome') {
-        const me = full.kind === 'user' ? identity() : null
         publishEvent({
           t: 'line',
           line: {
@@ -125,8 +135,10 @@ export function useHouseChat({ provider, config }) {
   // 给模型看的历史：署名要写清楚是"主人"还是"客人 某某"，住客才能分得清谁是谁
   const buildRecent = useCallback((speaker) => {
     const labelOf = (line) => {
-      if (line.kind === 'user' || line.kind === 'owner') return '主人'
-      if (line.kind === 'guest') return line.name ? `客人「${line.name}」` : '客人'
+      if (line.role === 'guest' || line.kind === 'guest') {
+        return line.name ? `客人「${line.name}」` : '客人'
+      }
+      if (line.role === 'owner' || line.kind === 'owner' || line.kind === 'user') return '主人'
       return line.name
     }
     const recent = logRef.current.slice(-10).map((line) => ({
@@ -146,13 +158,11 @@ export function useHouseChat({ provider, config }) {
     // 如果最后一句是人说的，就把"现在要回应谁、什么身份"钉在结尾，防止模型拿历史里的昵称乱认人
     const last = logRef.current[logRef.current.length - 1]
     if (last && (last.kind === 'user' || last.kind === 'owner' || last.kind === 'guest')) {
-      const who =
-        last.kind === 'guest'
-          ? `客人「${last.name || '客人'}」`
-          : '主人'
+      const isGuest = last.role === 'guest' || last.kind === 'guest'
+      const who = isGuest ? `客人「${last.name || last.author || '客人'}」` : '主人'
       recent.push({
         role: 'user',
-        content: `【本轮】要回应的是最后这句，说话的人是${who}（${last.kind === 'guest' ? '访客' : '小窝主理人'}）。按这个身份回应，别凭昵称乱认人。`,
+        content: `【本轮】要回应的是最后这句，说话的人是${who}（${isGuest ? '访客' : '小窝主理人'}）。按这个身份回应，别凭昵称乱认人。`,
       })
     }
     return recent
