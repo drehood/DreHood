@@ -1,5 +1,5 @@
 import { ExternalLink, Home, RotateCcw, X } from 'lucide-react'
-import { isOwner, setOwner } from '../ai/owner.js'
+import { isOwner, readGuestName, setGuestName, setOwner } from '../ai/owner.js'
 import { AI_MODE_META, PROVIDERS, createProvider, providerReady } from '../ai/provider.js'
 import { AGENTS } from '../config/agents.js'
 
@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from 'react'
 
 export default function SettingsPanel({ config, houseChat, onUpdate, onReset, onClose }) {
   const [owner, setOwnerState] = useState(isOwner)
+  const [guestName, setGuestNameState] = useState(readGuestName)
   const readonly = !isOwner()
   const bodyRef = useRef(null)
 
@@ -335,6 +336,17 @@ export default function SettingsPanel({ config, houseChat, onUpdate, onReset, on
           )}
         </fieldset>
 
+        <div className="settings-actions">
+          <button type="button" className="ghost-btn" onClick={onReset}>
+            <RotateCcw size={15} />
+            恢复默认配置
+          </button>
+          <span className="settings-version">DreHood v0.2 · React + Three.js</span>
+        </div>
+      </div>
+
+      {/* 身份块单独放在只读区域之外：访客也要能改自己的名字 */}
+      <div className="settings-body settings-identity">
         <fieldset className="field-group">
           <legend>
             <Home size={15} />
@@ -358,19 +370,34 @@ export default function SettingsPanel({ config, houseChat, onUpdate, onReset, on
               {owner ? '取消主人身份' : '我就是主人'}
             </button>
           </div>
+
+          {!owner && (
+            <div className="field">
+              <label htmlFor="guest-name">我在这里叫什么</label>
+              <input
+                id="guest-name"
+                type="text"
+                maxLength={12}
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
+                value={guestName}
+                placeholder="比如：小濠"
+                onChange={(event) => {
+                  const next = event.target.value
+                  setGuestNameState(next)
+                  setGuestName(next)
+                }}
+              />
+              <p className="field-hint">住客会用这个名字称呼你；改完下一次发言就生效。</p>
+            </div>
+          )}
+
           <p className="field-hint">
             身份只存在这台设备的浏览器里，不会上传。换手机也想当主人，就在链接后面加{' '}
             <code>?owner=1</code> 打开一次。
           </p>
         </fieldset>
-
-        <div className="settings-actions">
-          <button type="button" className="ghost-btn" onClick={onReset}>
-            <RotateCcw size={15} />
-            恢复默认配置
-          </button>
-          <span className="settings-version">DreHood v0.2 · React + Three.js</span>
-        </div>
       </div>
     </section>
   )

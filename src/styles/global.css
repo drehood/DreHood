@@ -1118,6 +1118,11 @@ code {
   gap: 16px;
 }
 
+/* 身份块放在只读区域之外，访客也能改自己的名字 */
+.settings-identity {
+  border-top: 1px solid rgba(140, 180, 255, 0.12);
+}
+
 .field-group {
   border: none;
   padding: 0;
@@ -2025,8 +2030,7 @@ code {
 }
 
 /* 非主人看设置时只读 */
-.settings-lock {
-  margin: 0;
+.settings-lock {  margin: 0;
   padding: 10px 12px;
   border-radius: 10px;
   font-size: 12.5px;
