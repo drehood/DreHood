@@ -40,13 +40,13 @@ export const PROVIDERS = {
   custom: {
     id: 'custom',
     label: '自定义接口',
-    hint: '任何 OpenAI 兼容端点',
+    hint: '任何 OpenAI 兼容端点（预填 DeepSeek）',
     short: '自定义',
-    baseUrl: 'http://localhost:11434/v1',
-    model: 'llama3.2',
-    keyHint: '本地模型通常留空即可',
-    keyUrl: null,
-    modelHint: '会请求 {baseUrl}/chat/completions',
+    baseUrl: 'https://api.deepseek.com/v1',
+    model: 'deepseek-chat',
+    keyHint: 'DeepSeek 在 platform.deepseek.com 创建 Key（sk-…）；本地模型可留空',
+    keyUrl: 'https://platform.deepseek.com/api_keys',
+    modelHint: 'DeepSeek 用 deepseek-chat（或 deepseek-reasoner）；会请求 {baseUrl}/chat/completions',
   },
 }
 
@@ -126,6 +126,9 @@ function createRemoteProvider(config) {
       if (!baseUrl) throw new Error('尚未填写接口地址')
       if (!model) throw new Error('尚未填写模型名称')
       if (!account.apiKey && engine !== 'custom') throw new Error(`请先在设置里填入 ${meta.short} 的 API Key`)
+      if (!account.apiKey && engine === 'custom' && !/localhost|127\.0\.0\.1/.test(baseUrl)) {
+        throw new Error(`请先在设置里填入 ${meta.short} 的 API Key`)
+      }
 
       const controller = new AbortController()
       const timer = setTimeout(() => controller.abort(), 45000)
@@ -179,8 +182,15 @@ function createRemoteProvider(config) {
   }
 }
 
-export const providerReady = (config, engine) =>
-  engine === 'custom' || Boolean(config?.providers?.[engine]?.apiKey)
+export const providerReady = (config, engine) => {
+  const account = config?.providers?.[engine] ?? {}
+  if (engine === 'custom') {
+    // 自定义端点可能是本地模型（localhost 不用 Key），也可能是 DeepSeek 这类云服务（必须 Key）
+    const local = /localhost|127\.0\.0\.1/.test(String(account.baseUrl || ''))
+    return Boolean(account.apiKey) || local
+  }
+  return Boolean(account.apiKey)
+}
 
 export function createProvider(config) {
   const mode = PROVIDERS[config?.mode] ? config.mode : 'demo'

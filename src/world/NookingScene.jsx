@@ -34,7 +34,7 @@ const ROOMS = [
   { key: 'bedB', label: '卧室 B', at: [2.45, 1.5] },
 ]
 
-// 四位 AI 住客的档案（配色 / 房间 / 人格）见 src/config/agents.js
+// AI 住客的档案（配色 / 房间 / 人格）见 src/config/agents.js
 
 // ---------------------------------------------------------------- 小工具
 function Box({ size, position, color, emissive, emissiveIntensity, ...rest }) {

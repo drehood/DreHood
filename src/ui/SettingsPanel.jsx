@@ -151,8 +151,10 @@ export default function SettingsPanel({ config, onUpdate, onReset, onClose }) {
             })}
           </ul>
           <p className="field-hint">
-            豆包走豆包（火山方舟），语气更柔和；GPT 走 OpenAI，更偏推理。想对调改 `src/config/agents.js` 里的
-            `engine` 字段即可。
+            豆包走火山方舟，语气柔和；GPT 走 OpenAI，更偏推理；DeepSeek 走「自定义接口」（预填
+            api.deepseek.com），风格冷静直接。想对调改 `src/config/agents.js` 里的 `engine` 字段即可。
+            给非当前模式的引擎填 Key 时，先把上面的 AI 模式切到那一项填好保存，再切回来——各家的 Key
+            是分开存的，互不覆盖。
           </p>
         </fieldset>
 
