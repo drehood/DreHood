@@ -19,19 +19,44 @@ export default function SettingsPanel({ config, houseChat, onUpdate, onReset, on
 
   const [probe, setProbe] = useState({ busy: false, text: '' })
 
-  // 用当前这套配置真发一次请求，把结果（成功回复或具体报错）显示在设置页里
+  // 分三步测：先确认网络能不能到 Worker，再确认跨域，最后走真实配置
   const runProbe = async () => {
     setProbe({ busy: true, text: '正在请求…' })
+    const lines = []
+    const root = 'https://drehood-proxy.2476594801.workers.dev'
+    const t0 = performance.now()
+
+    try {
+      const res = await fetch(root, { cache: 'no-store' })
+      lines.push(`① GET 根路径 → ${res.status}（${Math.round(performance.now() - t0)}ms）`)
+    } catch (error) {
+      lines.push(`① GET 根路径失败 → ${error?.name}: ${error?.message}`)
+    }
+
+    try {
+      await fetch(`${root}/api/v3/chat/completions`, {
+        method: 'POST',
+        mode: 'no-cors',
+        headers: { 'content-type': 'text/plain' },
+        body: 'ping',
+      })
+      lines.push('② POST（不走跨域模式）→ 网络可达')
+    } catch (error) {
+      lines.push(`② POST 不走跨域也失败 → ${error?.name}: ${error?.message}`)
+    }
+
     try {
       const provider = createProvider(config)
       const reply = await provider.send({
         messages: [{ role: 'user', content: '只说两个字：在的' }],
         systemPrompt: '你是连接测试助手，回答越短越好。',
       })
-      setProbe({ busy: false, text: `成功：${reply}` })
+      lines.push(`③ 正式请求 → 成功：${reply}`)
     } catch (error) {
-      setProbe({ busy: false, text: `失败：${error?.message || String(error)}` })
+      lines.push(`③ 正式请求失败 → ${error?.message || String(error)}`)
     }
+
+    setProbe({ busy: false, text: lines.join('\n') })
   }
 
   return (
@@ -146,7 +171,11 @@ export default function SettingsPanel({ config, houseChat, onUpdate, onReset, on
               <button type="button" className="ghost-btn" onClick={runProbe} disabled={probe.busy}>
                 {probe.busy ? '正在测试…' : '用当前配置发一句话'}
               </button>
-              {probe.text && <p className="field-hint">{probe.text}</p>}
+              {probe.text && (
+                <p className="field-hint" style={{ whiteSpace: 'pre-line' }}>
+                  {probe.text}
+                </p>
+              )}
             </div>
 
             <div className="field">
