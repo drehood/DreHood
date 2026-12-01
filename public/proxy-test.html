@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>小窝代理自检</title>
+    <style>
+      body { font: 15px/1.6 -apple-system, "PingFang SC", sans-serif; padding: 16px; background: #0f1115; color: #e7e9ee; }
+      h1 { font-size: 17px; margin: 0 0 12px; }
+      button { font-size: 16px; padding: 10px 16px; border-radius: 10px; border: 0; background: #4c8bf5; color: #fff; margin: 0 8px 12px 0; }
+      pre { background: #171a21; padding: 12px; border-radius: 10px; white-space: pre-wrap; word-break: break-all; font-size: 13px; }
+      .hint { color: #8b93a3; font-size: 13px; margin-bottom: 12px; }
+    </style>
+  </head>
+  <body>
+    <h1>小窝代理自检</h1>
+    <p class="hint">依次点两个按钮，把下面输出截图发给豆包。</p>
+    <button id="get">① 测试 GET</button>
+    <button id="post">② 测试 POST</button>
+    <pre id="out">等待测试…</pre>
+    <script>
+      const BASE = 'https://drehood-proxy.2476594801.workers.dev/api/v3'
+      const ROOT = 'https://drehood-proxy.2476594801.workers.dev'
+      const out = document.getElementById('out')
+      const log = (s) => { out.textContent += '\n' + s }
+
+      document.getElementById('get').onclick = async () => {
+        out.textContent = '[GET] ' + ROOT
+        const t0 = performance.now()
+        try {
+          const res = await fetch(ROOT, { cache: 'no-store' })
+          const body = (await res.text()).slice(0, 200)
+          log(`状态 ${res.status}  耗时 ${Math.round(performance.now() - t0)}ms`)
+          log('响应头 ACAO=' + (res.headers.get('access-control-allow-origin') || '(无)'))
+          log('正文：' + body)
+        } catch (e) {
+          log(`报错 ${e.name}：${e.message}  耗时 ${Math.round(performance.now() - t0)}ms`)
+        }
+      }
+
+      document.getElementById('post').onclick = async () => {
+        out.textContent = '[POST] ' + BASE + '/chat/completions'
+        const t0 = performance.now()
+        try {
+          const res = await fetch(BASE + '/chat/completions', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json', authorization: 'Bearer proxy' },
+            body: JSON.stringify({
+              model: 'deepseek-v4-pro-ga-260813',
+              messages: [{ role: 'user', content: '只说两个字：在的' }],
+            }),
+          })
+          const text = await res.text()
+          log(`状态 ${res.status}  耗时 ${Math.round(performance.now() - t0)}ms`)
+          log('响应头 ACAO=' + (res.headers.get('access-control-allow-origin') || '(无)'))
+          log('正文：' + text.slice(0, 400))
+        } catch (e) {
+          log(`报错 ${e.name}：${e.message}  耗时 ${Math.round(performance.now() - t0)}ms`)
+        }
+      }
+    </script>
+  </body>
+</html>
