@@ -6,6 +6,8 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import https from 'node:https'
+import { URL } from 'node:url'
 import { AGENTS, buildPersonaPrompt } from '../src/config/agents.js'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
@@ -62,29 +64,74 @@ const buildMessages = (agent, lines) => {
   return recent
 }
 
+// GitHub 的机器到方舟偶尔会连不上（多为 IPv6 路由不通 / 出口抖动），
+// 所以先用 fetch 试三次，全部失败后再用 https 强制走 IPv4 兜底。
+const postOnce = async (provider, body) => {
+  const res = await fetch(`${provider.baseUrl}/chat/completions`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${provider.key}`,
+    },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(45000),
+  })
+  return { ok: res.ok, status: res.status, text: await res.text() }
+}
+
+const postIPv4 = (provider, body) =>
+  new Promise((resolve, reject) => {
+    const u = new URL(`${provider.baseUrl}/chat/completions`)
+    const payload = JSON.stringify(body)
+    const req = https.request(
+      {
+        hostname: u.hostname,
+        port: u.port || 443,
+        path: u.pathname + u.search,
+        method: 'POST',
+        family: 4,
+        timeout: 45000,
+        headers: {
+          'Content-Type': 'application/json',
+          'Content-Length': Buffer.byteLength(payload),
+          Authorization: `Bearer ${provider.key}`,
+        },
+      },
+      (res) => {
+        let data = ''
+        res.setEncoding('utf8')
+        res.on('data', (chunk) => {
+          data += chunk
+        })
+        res.on('end', () => resolve({ ok: res.statusCode >= 200 && res.statusCode < 300, status: res.statusCode, text: data }))
+      },
+    )
+    req.on('timeout', () => req.destroy(new Error('请求超时 45 秒')))
+    req.on('error', reject)
+    req.end(payload)
+  })
+
 const postChat = async (provider, body) => {
   let lastErr
   for (let attempt = 0; attempt < 3; attempt += 1) {
     try {
-      const res = await fetch(`${provider.baseUrl}/chat/completions`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${provider.key}`,
-        },
-        body: JSON.stringify(body),
-        signal: AbortSignal.timeout(45000),
-      })
-      return { res, text: await res.text() }
+      return await postOnce(provider, body)
     } catch (err) {
-      // 网络抖动（DNS / 连接被重置）重试两次，别因为一次抖动就空跑一小时
       lastErr = err
-      const cause = err?.cause?.code || err?.cause?.message || ''
-      console.warn(`第 ${attempt + 1} 次请求网络失败${cause ? `（${cause}）` : ''}，2 秒后重试`)
+      const code = err?.cause?.code || err?.code || ''
+      console.warn(`第 ${attempt + 1} 次请求网络失败${code ? `（${code}）` : ''}，2 秒后重试`)
       if (attempt < 2) await new Promise((r) => setTimeout(r, 2000))
     }
   }
-  throw new Error(`${provider.label} 网络错误：${lastErr?.message || 'fetch failed'}${lastErr?.cause?.code ? `（${lastErr.cause.code}）` : ''}`)
+  console.warn(`fetch 三次都没通，改用 IPv4 直连重试`)
+  try {
+    return await postIPv4(provider, body)
+  } catch (err) {
+    const code = err?.code || ''
+    throw new Error(
+      `${provider.label} 网络错误：${lastErr?.message || 'fetch failed'}${lastErr?.cause?.code ? `（${lastErr.cause.code}）` : ''} / IPv4 兜底也失败：${err.message}${code ? `（${code}）` : ''}`,
+    )
+  }
 }
 
 const callModel = async (provider, agent, lines) => {
@@ -99,18 +146,19 @@ const callModel = async (provider, agent, lines) => {
   }
   // 方舟的 deepseek / doubao-seed 默认开深度思考，思维链会吃掉 max_tokens 让正文为空；
   // 闲聊用不着思考，先请求关闭；万一该模型不认这个参数（400），退回不带参数的版本。
-  let res, text
+  let reply0
   try {
-    ;({ res, text } = await postChat(provider, { ...baseBody, thinking: { type: 'disabled' } }))
-    if (res.status === 400 && /think/i.test(text)) {
-      ;({ res, text } = await postChat(provider, baseBody))
+    reply0 = await postChat(provider, { ...baseBody, thinking: { type: 'disabled' } })
+    if (reply0.status === 400 && /think/i.test(reply0.text)) {
+      reply0 = await postChat(provider, baseBody)
     }
   } catch (err) {
     // 带 thinking 参数的请求若在网关层被直接断掉，换一条不带参数的请求再试一次
     console.warn(`带 thinking 参数的请求失败（${err.message}），改用普通请求重试`)
-    ;({ res, text } = await postChat(provider, baseBody))
+    reply0 = await postChat(provider, baseBody)
   }
-  if (!res.ok) throw new Error(`${provider.label} ${res.status}: ${text.slice(0, 200)}`)
+  const { ok, status, text } = reply0
+  if (!ok) throw new Error(`${provider.label} ${status}: ${text.slice(0, 200)}`)
 
   let data
   try {
