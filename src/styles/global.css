@@ -1743,6 +1743,11 @@ code {
   font-size: 9.5px;
 }
 
+.house-tag--owner {
+  color: #ffcaa0;
+  border-color: rgba(255, 162, 92, 0.35);
+}
+
 .house-bubble p {
   margin: 0;
   font-size: 13px;

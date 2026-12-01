@@ -59,3 +59,9 @@ export const setGuestName = (name) => {
 
 // 消息里显示的作者名：主人显示"主人"，客人显示自己起的名字
 export const displayName = () => (isOwner() ? '主人' : readGuestName() || '客人')
+
+// 发到公共频道时带上身份，别的设备才知道这句话是主人说的还是客人说的
+export const identity = () => ({
+  role: isOwner() ? 'owner' : 'guest',
+  name: displayName(),
+})

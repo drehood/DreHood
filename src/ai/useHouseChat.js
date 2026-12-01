@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { AGENTS } from '../config/agents.js'
 import { providerReady } from './provider.js'
-import { displayName } from './owner.js'
+import { identity } from './owner.js'
 import { fetchEvents, publishEvent } from './houseSync.js'
 
 const LOG_KEY = 'drehood.house.log.v1'
@@ -91,18 +91,19 @@ export function useHouseChat({ provider, config }) {
       persistLog(next)
       // 同步到公共频道，让别的设备也能看到这段对话（welcome 属于私人口吻，不广播）
       if (!full.fromFeed && !full.demo && full.kind !== 'welcome') {
-        const author = full.kind === 'user' ? displayName() : null
+        const me = full.kind === 'user' ? identity() : null
         publishEvent({
           t: 'line',
           line: {
             id: full.id,
             at: full.at,
             agentId: full.agentId ?? null,
-            name: full.kind === 'user' ? author : full.name,
+            name: me ? me.name : full.name,
             color: full.color,
             text: full.text,
             kind: full.kind ?? 'chat',
-            author,
+            author: me ? me.name : null,
+            role: me ? me.role : null,
           },
         })
       }
@@ -121,10 +122,16 @@ export function useHouseChat({ provider, config }) {
     [config, isDemo],
   )
 
+  // 给模型看的历史：署名要写清楚是"主人"还是"客人 某某"，住客才能分得清谁是谁
   const buildRecent = useCallback((speaker) => {
+    const labelOf = (line) => {
+      if (line.kind === 'user' || line.kind === 'owner') return '主人'
+      if (line.kind === 'guest') return line.name && line.name !== '客人' ? `客人 ${line.name}` : '客人'
+      return line.name
+    }
     const recent = logRef.current.slice(-10).map((line) => ({
       role: line.agentId && line.agentId === speaker.id ? 'assistant' : 'user',
-      content: `${line.name}：${line.text}`,
+      content: `${labelOf(line)}：${line.text}`,
     }))
     if (!recent.length) {
       recent.push({ role: 'user', content: '（你在家里，随口跟室友搭一句话。）' })
@@ -150,7 +157,9 @@ export function useHouseChat({ provider, config }) {
       const reply = isDemo
         ? demoText ?? pick(speaker.demoLines ?? ['（嗯，先不说什么。）'])
         : await provider.send({ messages: buildRecent(speaker), agent: speaker, roomChat: true })
-      const text = String(reply ?? '').trim()
+      let text = String(reply ?? '').trim()
+      // 模型偶尔会模仿历史里的署名，自己回复也带上「豆包：」，这里统一去掉
+      text = text.replace(new RegExp(`^${speaker.name}\\s*[：:]\\s*`), '').trim()
       if (!text) throw new Error('模型返回了空内容')
       return text
     },
@@ -314,16 +323,19 @@ export function useHouseChat({ provider, config }) {
   const [visits, setVisits] = useState([])
 
   // 公共频道：别人的对话、访客记录（ntfy 只留 12 小时，更早的在 house-chat.json 里）
-  const mergeFeed = useCallback(async () => {
-    const events = await fetchEvents()
+  // 快速轮询只拉最近几分钟的消息，并跳过访客列表；访客列表还是按较长窗口刷新
+  const mergeFeed = useCallback(async ({ sinceMs, feedOnly = false } = {}) => {
+    const events = await fetchEvents(sinceMs)
     if (!events.length) return
 
-    const visitEvents = events.filter((e) => e.t === 'visit' && e.who)
-    if (visitEvents.length) {
-      const key = (v) => `${v.who}-${v.at}`
-      const map = new Map()
-      for (const v of visitEvents) map.set(key(v), v)
-      setVisits([...map.values()].sort((a, b) => b.at - a.at).slice(0, 80))
+    if (!feedOnly) {
+      const visitEvents = events.filter((e) => e.t === 'visit' && e.who)
+      if (visitEvents.length) {
+        const key = (v) => `${v.who}-${v.at}`
+        const map = new Map()
+        for (const v of visitEvents) map.set(key(v), v)
+        setVisits([...map.values()].sort((a, b) => b.at - a.at).slice(0, 80))
+      }
     }
 
     const shared = events.filter((e) => e.t === 'line' && e.line?.id)
@@ -333,16 +345,17 @@ export function useHouseChat({ provider, config }) {
     for (const evt of shared) {
       const line = evt.line
       if (map.has(line.id)) continue // 自己发的那条保持原样（右对齐的"你"）
-      // 别人说的话左对齐显示，署名用他自己起的名字
+      // 别人说的话左对齐显示；主人说的话标「主人」，客人标「访客」+ 他自己的名字
       const isUserLine = line.kind === 'user'
+      const fromOwner = line.role === 'owner' || line.author === '主人'
       map.set(line.id, {
         id: line.id,
         at: line.at,
         agentId: isUserLine ? null : line.agentId ?? null,
-        name: isUserLine ? line.author || '客人' : line.name,
-        color: line.color,
+        name: isUserLine ? (fromOwner ? '主人' : line.author || '客人') : line.name,
+        color: isUserLine ? (fromOwner ? '#ffa25c' : 'rgba(140,180,255,0.55)') : line.color,
         text: line.text,
-        kind: isUserLine ? 'guest' : line.kind ?? 'chat',
+        kind: isUserLine ? (fromOwner ? 'owner' : 'guest') : line.kind ?? 'chat',
         fromFeed: true,
       })
     }
@@ -378,7 +391,7 @@ export function useHouseChat({ provider, config }) {
     }
   }, [rules.enabled, rules.conversationsPerHour, rules.maxCallsPerDay, rules.turns, runConversation])
 
-  // 服务端记录：进页拉一次，之后每 5 分钟同步
+  // 服务端记录：进页拉一次，之后每 5 分钟同步；公共频道每 8 秒补一次增量，做到实时同步
   useEffect(() => {
     mergeServerLog()
     mergeFeed()
@@ -386,7 +399,10 @@ export function useHouseChat({ provider, config }) {
       mergeServerLog()
       mergeFeed()
     }, SERVER_POLL_MS)
-    const fast = setInterval(mergeFeed, 60000)
+    const fast = setInterval(
+      () => mergeFeed({ sinceMs: Date.now() - 4 * 60 * 1000, feedOnly: true }),
+      8000,
+    )
     return () => {
       clearInterval(timer)
       clearInterval(fast)

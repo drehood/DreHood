@@ -111,6 +111,7 @@ export default function HouseChat({ houseChat, onClose, onOpenVisits, onOpenOnli
                         <strong>{line.name}</strong>
                         {line.kind === 'welcome' && <span className="house-tag">回来啦</span>}
                         {line.kind === 'guest' && <span className="house-tag">访客</span>}
+                        {line.kind === 'owner' && <span className="house-tag house-tag--owner">主人</span>}
                         {line.demo && <span className="house-tag">演示</span>}
                         <span>{timeLabel(line.at)}</span>
                       </div>
