@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { AGENTS } from '../config/agents.js'
 import { providerReady } from './provider.js'
-import { identity } from './owner.js'
+import { identity, isOwner } from './owner.js'
 import { fetchEvents, publishEvent } from './houseSync.js'
 import { lookup, topicFromText } from './webLookup.js'
 
@@ -208,10 +208,14 @@ export function useHouseChat({ provider, config, online = [] }) {
   )
 
   const askAgent = useCallback(
-    async (speaker, { demoText, facts = null } = {}) => {
+    async (speaker, { demoText, facts = null, nudge = null } = {}) => {
       const reply = isDemo
         ? demoText ?? pick(speaker.demoLines ?? ['（嗯，先不说什么。）'])
-        : await provider.send({ messages: buildRecent(speaker, facts), agent: speaker, roomChat: true })
+        : await provider.send({
+            messages: nudge ? [...buildRecent(speaker, facts), { role: 'user', content: nudge }] : buildRecent(speaker, facts),
+            agent: speaker,
+            roomChat: true,
+          })
       let text = String(reply ?? '').trim()
       // 模型偶尔会模仿历史里的署名，自己回复也带上「豆包：」，这里统一去掉
       text = text.replace(new RegExp(`^${speaker.name}\\s*[：:]\\s*`), '').trim()
@@ -278,7 +282,7 @@ export function useHouseChat({ provider, config, online = [] }) {
   )
 
   // 出门转转：住客自己挑个话题，去网上看一眼，再回来跟屋里人说
-  const browse = useCallback(async () => {
+  const browse = useCallback(async ({ discuss = false } = {}) => {
     if (running.current) return false
     const pool = readyAgents()
     if (!pool.length) {
@@ -353,6 +357,24 @@ export function useHouseChat({ provider, config, online = [] }) {
         demo: isDemo,
         web: true,
       })
+
+      // 带回来的东西，让另一位住客接一句，变成两个人聊这件事
+      if (discuss) {
+        const partner = pool.find((agent) => agent.id !== speaker.id)
+        if (partner && (isDemo || normalizeUsage(usageRef.current).dayCalls < maxDay)) {
+          const follow = await askAgent(partner, {
+            nudge: `【刚才】${speaker.name}刚出门回来，说了上面那段。你接一句，给点你自己的看法或追问，1～2 句，别复述已经说过的内容。`,
+          })
+          if (!isDemo) bumpUsage(1)
+          appendLine({
+            agentId: partner.id,
+            name: partner.name,
+            color: partner.color,
+            text: follow,
+            demo: isDemo,
+          })
+        }
+      }
       return true
     } catch (err) {
       if (!isDemo) bumpUsage(1)
@@ -363,7 +385,22 @@ export function useHouseChat({ provider, config, online = [] }) {
       running.current = false
       setBusy(false)
     }
-  }, [appendLine, bumpUsage, isDemo, provider, readyAgents, rules.maxCallsPerDay])
+  }, [appendLine, askAgent, bumpUsage, isDemo, provider, readyAgents, rules.maxCallsPerDay])
+
+  // 主人不在的时候，自己每小时出门逛一次（只在开着页面的访客设备上跑）
+  const autoBrowseAt = useRef(0)
+  useEffect(() => {
+    if (!rules.enabled) return undefined
+    const tick = () => {
+      if (isOwner()) return // 主人这台开着，就当他在场
+      if ((onlineRef.current ?? []).some((p) => p.owner)) return
+      if (Date.now() - autoBrowseAt.current < 55 * 60 * 1000) return
+      autoBrowseAt.current = Date.now()
+      browse({ discuss: true })
+    }
+    const timer = setInterval(tick, 10 * 60 * 1000)
+    return () => clearInterval(timer)
+  }, [browse, rules.enabled])
 
   // 你在同一个频道里说话：落一条"你"的发言，再让一位住客接一句
   const say = useCallback(
