@@ -1,15 +1,15 @@
 {
-  "_说明": "公共接入配置：所有请求都走 Cloudflare Worker 代理（proxy/worker.js），方舟 Key 存在 Worker 的加密变量里，这个文件里永远没有 Key。",
+  "_说明": "公共接入配置：请求全部走 Netlify 上的代理（proxy/netlify，转发到 Cloudflare Worker），方舟 Key 只存在 Worker 的加密变量里。",
   "mode": "doubao",
   "providers": {
     "doubao": {
       "apiKey": "proxy",
-      "baseUrl": "https://drehood-proxy.2476594801.workers.dev/api/v3",
+      "baseUrl": "https://drehood-proxy.netlify.app/api/v3",
       "model": "doubao-seed-2-1-pro-260915"
     },
     "custom": {
       "apiKey": "proxy",
-      "baseUrl": "https://drehood-proxy.2476594801.workers.dev/api/v3",
+      "baseUrl": "https://drehood-proxy.netlify.app/api/v3",
       "model": "deepseek-v4-pro-ga-260813"
     }
   }
