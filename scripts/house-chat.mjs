@@ -26,7 +26,7 @@ const PROVIDERS = {
     label: 'DeepSeek',
     // 默认也走火山方舟：一位住客一把密钥太麻烦，方舟里就有 deepseek 模型，共用 ARK_API_KEY 与同一份额度。
     baseUrl: process.env.DEEPSEEK_BASE_URL || process.env.ARK_BASE_URL || 'https://ark.cn-beijing.volces.com/api/v3',
-    model: process.env.DEEPSEEK_MODEL || 'deepseek-v3-2-251201',
+    model: process.env.DEEPSEEK_MODEL || 'deepseek-v4-pro-ga-260813',
     key: process.env.DEEPSEEK_API_KEY || process.env.ARK_API_KEY,
     agentId: 'deepseek',
   },

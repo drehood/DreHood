@@ -44,10 +44,10 @@ export const PROVIDERS = {
     short: '自定义',
     // DeepSeek 住客也走方舟：和豆包共用同一把 Ark Key、同一个账户额度，不用再开第二家。
     baseUrl: 'https://ark.cn-beijing.volces.com/api/v3',
-    model: 'deepseek-v3-2-251201',
+    model: 'deepseek-v4-pro-ga-260813',
     keyHint: '方舟端点会自动复用「豆包」那栏的 Ark Key；也可单独填；本地模型可留空',
     keyUrl: 'https://console.volcengine.com/ark',
-    modelHint: '可填方舟的 DeepSeek 模型 ID（如 deepseek-v3-2-251201 / deepseek-v4-1-flash-260910）；会请求 {baseUrl}/chat/completions',
+    modelHint: '可填方舟的 DeepSeek 模型 ID（如 deepseek-v4-pro-ga-260813 / deepseek-v4-1-flash-260910）；会请求 {baseUrl}/chat/completions',
   },
 }
 
