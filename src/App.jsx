@@ -38,12 +38,14 @@ export default function App() {
     return AGENTS.find((agent) => agent.id === id) ?? null
   })
   const greeted = useRef(new Set())
+  const welcomedFor = useRef(null)
 
   const { config, update, reset, provider } = useAiConfig()
   const chat = useChat(provider)
   const houseChat = useHouseChat({ provider, config })
 
   const space = getSpace(spaceId)
+
   const mode = AI_MODE_META[config.mode] ?? AI_MODE_META.demo
   const isSheet = panel === 'explore' || panel === 'settings'
 
@@ -54,6 +56,18 @@ export default function App() {
   }, [toast])
 
   const showToast = useCallback((message) => setToast(message), [])
+
+  // 回到小屋时，有一半概率被某位住客"看见"，在群聊里留一句欢迎
+  useEffect(() => {
+    if (!booted || space.scene !== 'room' || welcomedFor.current === spaceId) return
+    welcomedFor.current = spaceId
+    if (Math.random() >= 0.5) return
+    const pool = houseChat.readyAgents()
+    if (!pool.length) return
+    const agent = pool[Math.floor(Math.random() * pool.length)]
+    const text = houseChat.addWelcome(agent)
+    if (text) showToast(`${agent.name}：${text}`)
+  }, [booted, space.scene, spaceId, houseChat, showToast])
 
   const togglePanel = useCallback((id) => {
     setPanel((prev) => (prev === id ? null : id))

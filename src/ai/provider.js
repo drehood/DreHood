@@ -88,7 +88,7 @@ export const DEFAULT_CONFIG = {
   // 住客自动闲聊：控制花多少 token。只在本页开着时才会发生。
   autoChat: {
     enabled: true,
-    conversationsPerHour: 3, // 每小时最多开几段对话
+    conversationsPerHour: 1, // 每小时最多开几段对话（默认 1 段 = 2 句）
     turns: 2, // 每段几句（2 = 一问一答）
     maxCallsPerDay: 40, // 每天最多调用几次（硬上限）
   },

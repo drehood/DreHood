@@ -1,4 +1,5 @@
-import { Coffee, Loader2, MessageCircle, Play, Trash2, X } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { ArrowUp, Coffee, Loader2, MessageCircle, Play, Trash2, X } from 'lucide-react'
 
 const timeLabel = (at) => {
   const d = new Date(at)
@@ -14,7 +15,22 @@ const sinceLabel = (at) => {
 }
 
 export default function HouseChat({ houseChat, onClose }) {
-  const { log, busy, lastError, clearLog, runNow, stats } = houseChat
+  const { log, busy, lastError, clearLog, runNow, say, stats } = houseChat
+  const [draft, setDraft] = useState('')
+  const listRef = useRef(null)
+
+  useEffect(() => {
+    const el = listRef.current
+    if (el) el.scrollTop = el.scrollHeight
+  }, [log.length, busy])
+
+  const submit = (event) => {
+    event?.preventDefault()
+    const text = draft.trim()
+    if (!text || busy) return
+    setDraft('')
+    say(text)
+  }
 
   return (
     <aside className="panel house-panel" aria-label="住客聊天">
@@ -22,9 +38,9 @@ export default function HouseChat({ houseChat, onClose }) {
         <div className="panel-title">
           <span className="panel-dot" aria-hidden="true" />
           <div>
-            <h2>住客聊天</h2>
+            <h2>小窝客厅 · 群聊</h2>
             <p>
-              {stats.enabled ? '自动进行 · 有额度就停' : '自动闲聊已关闭'} · {sinceLabel(stats.lastAt)}
+              {stats.enabled ? '他们自己聊，你也能插话' : '自动闲聊已关闭'} · {sinceLabel(stats.lastAt)}
             </p>
           </div>
         </div>
@@ -33,13 +49,13 @@ export default function HouseChat({ houseChat, onClose }) {
         </button>
       </header>
 
-      <div className="house-list">
+      <div className="house-list" ref={listRef}>
         {log.length === 0 && (
           <div className="house-empty">
             <Coffee size={22} strokeWidth={1.6} />
             <p>屋里还没人开口。</p>
             <p className="house-empty-desc">
-              它俩会在你开着页面的时候自己聊几句，聊过的内容会留在这里，下次进来还能翻到。
+              他们会按节奏自己聊几句，你也可以直接在这里说话，像回家插一句话那样。记录会留在本地，下次进来还能翻到。
             </p>
           </div>
         )}
@@ -49,23 +65,45 @@ export default function HouseChat({ houseChat, onClose }) {
           const gap = prev ? line.at - prev.at : Infinity
           const gapBig = gap > 20 * 60 * 1000
           const newRound = gap > 3 * 60 * 1000
+          const isUser = line.kind === 'user' || (!line.agentId && line.name === '你')
+
           return (
             <div key={line.id}>
               {gapBig && (
                 <div className="house-divider">
-                  <span>{new Date(line.at).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</span>
+                  <span>
+                    {new Date(line.at).toLocaleString('zh-CN', {
+                      month: 'numeric',
+                      day: 'numeric',
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    })}
+                  </span>
                 </div>
               )}
-              <div className={`house-line ${newRound ? 'is-new' : ''}`}>
-                <span className="house-avatar" style={{ background: line.color }} aria-hidden="true" />
-                <div className="house-bubble">
-                  <div className="house-meta">
-                    <strong>{line.name}</strong>
-                    {line.demo && <span className="house-tag">演示</span>}
-                    <span>{timeLabel(line.at)}</span>
+              <div className={`house-line ${isUser ? 'is-me' : ''} ${newRound ? 'is-new' : ''}`}>
+                {isUser ? (
+                  <div className="house-bubble house-bubble--me">
+                    <div className="house-meta">
+                      <strong>你</strong>
+                      <span>{timeLabel(line.at)}</span>
+                    </div>
+                    <p>{line.text}</p>
                   </div>
-                  <p>{line.text}</p>
-                </div>
+                ) : (
+                  <>
+                    <span className="house-avatar" style={{ background: line.color }} aria-hidden="true" />
+                    <div className="house-bubble">
+                      <div className="house-meta">
+                        <strong>{line.name}</strong>
+                        {line.kind === 'welcome' && <span className="house-tag">回来啦</span>}
+                        {line.demo && <span className="house-tag">演示</span>}
+                        <span>{timeLabel(line.at)}</span>
+                      </div>
+                      <p>{line.text}</p>
+                    </div>
+                  </>
+                )}
               </div>
             </div>
           )
@@ -77,7 +115,7 @@ export default function HouseChat({ houseChat, onClose }) {
             <div className="house-bubble">
               <p className="msg-loading">
                 <Loader2 size={14} className="spin" />
-                <span>屋里有人正在说话…</span>
+                <span>屋里有人正在说…</span>
               </p>
             </div>
           </div>
@@ -91,6 +129,18 @@ export default function HouseChat({ houseChat, onClose }) {
         )}
       </div>
 
+      <form className="composer composer--room" onSubmit={submit}>
+        <input
+          value={draft}
+          onChange={(event) => setDraft(event.target.value)}
+          placeholder="插一句话… 可用 @豆包 指定谁来接"
+          aria-label="在群聊里发消息"
+        />
+        <button type="submit" className="send-btn" disabled={busy || !draft.trim()} aria-label="发送">
+          {busy ? <Loader2 size={16} className="spin" /> : <ArrowUp size={16} />}
+        </button>
+      </form>
+
       <footer className="house-foot">
         <div className="house-stats">
           <MessageCircle size={14} strokeWidth={1.6} />
@@ -101,7 +151,7 @@ export default function HouseChat({ houseChat, onClose }) {
         <div className="house-actions">
           <button type="button" className="ghost-btn" onClick={runNow} disabled={busy}>
             <Play size={14} />
-            让它俩现在聊一段
+            让他们现在聊一段
           </button>
           <button type="button" className="ghost-btn" onClick={clearLog}>
             <Trash2 size={14} />

@@ -192,14 +192,14 @@ export default function SettingsPanel({ config, houseChat, onUpdate, onReset, on
           </div>
 
           <div className="field">
-            <label htmlFor="auto-per-hour">每小时最多聊几段（{auto.conversationsPerHour ?? 3} 段）</label>
+            <label htmlFor="auto-per-hour">每小时最多聊几段（{auto.conversationsPerHour ?? 1} 段）</label>
             <input
               id="auto-per-hour"
               type="range"
               min="1"
               max="6"
               step="1"
-              value={auto.conversationsPerHour ?? 3}
+              value={auto.conversationsPerHour ?? 1}
               onChange={(event) => patchAuto({ conversationsPerHour: Number(event.target.value) })}
             />
           </div>
@@ -229,8 +229,8 @@ export default function SettingsPanel({ config, houseChat, onUpdate, onReset, on
               onChange={(event) => patchAuto({ maxCallsPerDay: Number(event.target.value) })}
             />
             <p className="field-hint">
-              每段对话 = 句数 × 1 次调用；到达上限当天就不再自动开口。按默认 3 段 × 2 句算，
-              一天最多约 {((auto.conversationsPerHour ?? 3) * (auto.turns ?? 2)).toFixed(0)} 次/小时，量很小。
+              每段对话 = 句数 × 1 次调用；到达上限当天就不再自动开口。默认 1 段 × 2 句 = 2 次/小时，
+              一天开着 10 小时约 20 次调用，折合一万多 token。
             </p>
           </div>
 

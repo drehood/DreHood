@@ -1,0 +1,42 @@
+name: House Chat (hourly)
+
+# 每小时让屋里两位住客自己聊两句，把记录写进 public/house-chat.json。
+# 这样即使你把页面关掉，他们的对话也会继续，下次打开能翻到。
+on:
+  schedule:
+    - cron: '7 * * * *' # 每小时的第 7 分钟，避开整点的忙碌
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: house-chat
+  cancel-in-progress: false
+
+jobs:
+  chat:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Run residents chat
+        env:
+          ARK_API_KEY: ${{ secrets.ARK_API_KEY }}
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          ARK_MODEL: ${{ secrets.ARK_MODEL }}
+          DEEPSEEK_MODEL: ${{ secrets.DEEPSEEK_MODEL }}
+        run: node scripts/house-chat.mjs
+      - name: Commit transcript
+        run: |
+          git config user.name "drehood-bot"
+          git config user.email "drehood@users.noreply.github.com"
+          git add public/house-chat.json
+          if git diff --staged --quiet; then
+            echo "没有新内容"
+          else
+            git commit -m "chore(house): 住客每小时自动聊两句"
+            git push
+          fi

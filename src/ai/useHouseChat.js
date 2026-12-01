@@ -4,8 +4,10 @@ import { providerReady } from './provider.js'
 
 const LOG_KEY = 'drehood.house.log.v1'
 const USAGE_KEY = 'drehood.house.usage.v1'
+const SERVER_LOG_URL = `${import.meta.env.BASE_URL}house-chat.json`
 const MAX_LOG = 160
 const TICK_MS = 20000 // 每 20 秒检查一次"该不该开聊"
+const SERVER_POLL_MS = 5 * 60 * 1000
 const FAIL_BACKOFF_MS = 8 * 60 * 1000
 
 const uid = () => `l-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
@@ -45,11 +47,7 @@ const normalizeUsage = (usage) => {
   return base
 }
 
-const pickDemoLine = (agent) => {
-  const lines = agent?.demoLines ?? []
-  if (!lines.length) return '（嗯，先不说什么。）'
-  return lines[Math.floor(Math.random() * lines.length)]
-}
+const pick = (list) => list[Math.floor(Math.random() * list.length)]
 
 const clamp = (value, min, max, fallback) => {
   const n = Number(value)
@@ -70,6 +68,7 @@ export function useHouseChat({ provider, config }) {
   const pairCursor = useRef(0)
 
   const rules = config.autoChat ?? {}
+  const isDemo = config.mode === 'demo'
 
   const persistLog = useCallback((next) => {
     logRef.current = next
@@ -96,12 +95,49 @@ export function useHouseChat({ provider, config }) {
     persistUsage({ ...normalizeUsage(usageRef.current), lastAt: 0, hourConvos: 0 })
   }, [persistLog, persistUsage])
 
-  // 找两位"能说话"的住客：演示模式全都算就绪；真实模式要求对应引擎已填 Key
-  const readyAgents = useCallback(() => {
-    const isDemo = config.mode === 'demo'
-    return AGENTS.filter((agent) => isDemo || providerReady(config, agent.engine))
-  }, [config])
+  // 找"能说话"的住客：演示模式全都算就绪；真实模式要求对应引擎已填 Key
+  const readyAgents = useCallback(
+    () => AGENTS.filter((agent) => isDemo || providerReady(config, agent.engine)),
+    [config, isDemo],
+  )
 
+  const buildRecent = useCallback((speaker) => {
+    const recent = logRef.current.slice(-10).map((line) => ({
+      role: line.agentId && line.agentId === speaker.id ? 'assistant' : 'user',
+      content: `${line.name}：${line.text}`,
+    }))
+    if (!recent.length) {
+      recent.push({ role: 'user', content: '（你在家里，随口跟室友搭一句话。）' })
+    }
+    return recent
+  }, [])
+
+  const bumpUsage = useCallback(
+    (calls, { conversation = false } = {}) => {
+      const next = normalizeUsage(usageRef.current)
+      persistUsage({
+        ...next,
+        dayCalls: next.dayCalls + calls,
+        hourConvos: next.hourConvos + (conversation ? 1 : 0),
+        lastAt: conversation ? Date.now() : next.lastAt,
+      })
+    },
+    [persistUsage],
+  )
+
+  const askAgent = useCallback(
+    async (speaker, { demoText } = {}) => {
+      const reply = isDemo
+        ? demoText ?? pick(speaker.demoLines ?? ['（嗯，先不说什么。）'])
+        : await provider.send({ messages: buildRecent(speaker), agent: speaker, roomChat: true })
+      const text = String(reply ?? '').trim()
+      if (!text) throw new Error('模型返回了空内容')
+      return text
+    },
+    [buildRecent, isDemo, provider],
+  )
+
+  // 自动开一段对话（两位住客轮流）
   const runConversation = useCallback(
     async ({ manual = false } = {}) => {
       if (running.current) return false
@@ -128,46 +164,24 @@ export function useHouseChat({ provider, config }) {
       setBusy(true)
       setLastError(null)
 
-      const isDemo = config.mode === 'demo'
       let calls = 0
       try {
         for (let n = 0; n < turns; n += 1) {
           const speaker = pair[n % 2]
-          const recent = logRef.current.slice(-8).map((line) => ({
-            role: line.agentId === speaker.id ? 'assistant' : 'user',
-            content: `${line.name}：${line.text}`,
-          }))
-          if (!recent.length) {
-            recent.push({ role: 'user', content: '（你在家里，随口跟室友搭一句话。）' })
-          }
-
-          // 演示模式不调用模型：直接取该住客的本地台词，零 token
-          const reply = isDemo
-            ? pickDemoLine(speaker)
-            : await provider.send({ messages: recent, agent: speaker, roomChat: true })
-          const text = String(reply ?? '').trim()
-          if (!text) throw new Error('模型返回了空内容')
+          const text = await askAgent(speaker)
           if (!isDemo) calls += 1
           appendLine({
             agentId: speaker.id,
             name: speaker.name,
             color: speaker.color,
             text,
-            demo: config.mode === 'demo',
+            demo: isDemo,
           })
         }
-
-        const next = normalizeUsage(usageRef.current)
-        persistUsage({
-          ...next,
-          dayCalls: next.dayCalls + calls,
-          hourConvos: next.hourConvos + 1,
-          lastAt: Date.now(),
-        })
+        bumpUsage(calls, { conversation: true })
         return true
       } catch (err) {
-        const next = normalizeUsage(usageRef.current)
-        if (calls) persistUsage({ ...next, dayCalls: next.dayCalls + calls }) // 失败的调用也计入，防止连续失败烧钱
+        if (calls) bumpUsage(calls)
         setLastError(err?.message || '自动闲聊请求失败')
         failAt.current = Date.now()
         return false
@@ -176,15 +190,110 @@ export function useHouseChat({ provider, config }) {
         setBusy(false)
       }
     },
-    [appendLine, persistUsage, provider, readyAgents, rules.maxCallsPerDay, rules.turns],
+    [appendLine, askAgent, bumpUsage, isDemo, readyAgents, rules.maxCallsPerDay, rules.turns],
   )
+
+  // 你在同一个频道里说话：落一条"你"的发言，再让一位住客接一句
+  const say = useCallback(
+    async (rawText) => {
+      const text = String(rawText ?? '').trim()
+      if (!text || running.current) return false
+
+      const pool = readyAgents()
+      if (!pool.length) {
+        setLastError('还没有住客配置好模型')
+        return false
+      }
+
+      const u = normalizeUsage(usageRef.current)
+      const maxDay = clamp(rules.maxCallsPerDay, 4, 200, 40)
+      if (!isDemo && u.dayCalls >= maxDay) {
+        setLastError('今天的自动闲聊额度用完了，先歇一歇（可在设置里调高上限）')
+        return false
+      }
+
+      appendLine({ agentId: null, name: '你', kind: 'user', text })
+
+      // 支持 @名字 指定谁来接话，没指定就轮流来
+      const mentioned = pool.find((agent) => text.includes(`@${agent.name}`))
+      const speaker = mentioned ?? pool[pairCursor.current++ % pool.length]
+
+      running.current = true
+      setBusy(true)
+      setLastError(null)
+      try {
+        const reply = await askAgent(speaker)
+        if (!isDemo) bumpUsage(1)
+        appendLine({
+          agentId: speaker.id,
+          name: speaker.name,
+          color: speaker.color,
+          text: reply,
+          demo: isDemo,
+        })
+        return true
+      } catch (err) {
+        setLastError(err?.message || '请求失败')
+        failAt.current = Date.now()
+        return false
+      } finally {
+        running.current = false
+        setBusy(false)
+      }
+    },
+    [appendLine, askAgent, bumpUsage, isDemo, readyAgents, rules.maxCallsPerDay],
+  )
+
+  // 进门时的"有人看见你回来了"：本地台词，零 token
+  const addWelcome = useCallback(
+    (agent) => {
+      if (!agent) return
+      const text = pick(agent.welcomeLines ?? agent.demoLines ?? ['回来了。'])
+      appendLine({
+        agentId: agent.id,
+        name: agent.name,
+        color: agent.color,
+        text,
+        kind: 'welcome',
+        demo: isDemo,
+      })
+      return text
+    },
+    [appendLine, isDemo],
+  )
+
+  // 拉取服务端（GitHub Actions 每小时跑一次）写的聊天记录，和本地记录合并
+  const mergeServerLog = useCallback(async () => {
+    try {
+      const res = await fetch(`${SERVER_LOG_URL}?t=${Math.floor(Date.now() / 60000)}`, { cache: 'no-store' })
+      if (!res.ok) return
+      const data = await res.json()
+      const incoming = Array.isArray(data?.lines) ? data.lines : []
+      if (!incoming.length) return
+
+      const map = new Map()
+      for (const line of [...incoming, ...logRef.current]) {
+        if (!line?.id || !line?.at) continue
+        map.set(line.id, line)
+      }
+      const merged = [...map.values()].sort((a, b) => a.at - b.at).slice(-MAX_LOG)
+      if (merged.length === logRef.current.length) return
+
+      persistLog(merged)
+      const newest = merged[merged.length - 1]?.at ?? 0
+      const next = normalizeUsage(usageRef.current)
+      if (newest > next.lastAt) persistUsage({ ...next, lastAt: newest })
+    } catch {
+      /* 没有服务端记录时静默跳过 */
+    }
+  }, [persistLog, persistUsage])
 
   // 定时器：只在页面可见时跑，且遵守"每小时段数 + 每天调用数"两道闸
   useEffect(() => {
     if (rules.enabled === false) return undefined
     const tick = () => {
       if (document.hidden) return
-      const perHour = clamp(rules.conversationsPerHour, 1, 6, 3)
+      const perHour = clamp(rules.conversationsPerHour, 1, 6, 1)
       const gap = 3600 * 1000 / perHour
       const now = Date.now()
       if (now - failAt.current < FAIL_BACKOFF_MS) return
@@ -201,7 +310,14 @@ export function useHouseChat({ provider, config }) {
     }
   }, [rules.enabled, rules.conversationsPerHour, rules.maxCallsPerDay, rules.turns, runConversation])
 
-  const perHour = clamp(rules.conversationsPerHour, 1, 6, 3)
+  // 服务端记录：进页拉一次，之后每 5 分钟同步
+  useEffect(() => {
+    mergeServerLog()
+    const timer = setInterval(mergeServerLog, SERVER_POLL_MS)
+    return () => clearInterval(timer)
+  }, [mergeServerLog])
+
+  const perHour = clamp(rules.conversationsPerHour, 1, 6, 1)
   const maxDay = clamp(rules.maxCallsPerDay, 4, 200, 40)
 
   return {
@@ -210,6 +326,9 @@ export function useHouseChat({ provider, config }) {
     lastError,
     clearLog,
     runNow: () => runConversation({ manual: true }),
+    say,
+    addWelcome,
+    readyAgents,
     stats: {
       callsToday: usage.dayCalls,
       maxCallsToday: maxDay,
