@@ -40,8 +40,49 @@ function saveConfig(config) {
   }
 }
 
+// 页面自带的公共接入配置：仓库里的 public/ai-config.json。
+// 谁打开小窝都能读到它，所以"把 Key 放进去"等于对所有访客开放（这是有意的选择）。
+const SHARED_URL = `${import.meta.env.BASE_URL}ai-config.json`
+
 export function useAiConfig() {
   const [config, setConfig] = useState(loadConfig)
+
+  // 公共配置只补空位：本机已经填过的 Key / 模式不覆盖，主人自己的设置优先
+  useEffect(() => {
+    let alive = true
+    ;(async () => {
+      try {
+        const res = await fetch(`${SHARED_URL}?t=${Math.floor(Date.now() / 300000)}`, { cache: 'no-store' })
+        if (!res.ok) return
+        const shared = await res.json()
+        if (!alive || !shared) return
+        setConfig((prev) => {
+          let changed = false
+          const providers = { ...prev.providers }
+          for (const [id, account] of Object.entries(shared.providers ?? {})) {
+            if (!account?.apiKey) continue
+            if (providers[id]?.apiKey) continue
+            providers[id] = { ...(providers[id] ?? {}), ...account }
+            changed = true
+          }
+          let mode = prev.mode
+          if (prev.mode === 'demo' && shared.mode && !shared.providers?.[prev.mode]?.apiKey) {
+            mode = shared.mode
+            changed = true
+          }
+          if (!changed) return prev
+          const next = { ...prev, mode, providers }
+          saveConfig(next)
+          return next
+        })
+      } catch {
+        /* 没有公共配置就按本机设置走 */
+      }
+    })()
+    return () => {
+      alive = false
+    }
+  }, [])
 
   const update = useCallback((patch) => {
     setConfig((prev) => {
