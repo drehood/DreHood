@@ -60,6 +60,10 @@ const buildMessages = (agent, lines) => {
   }))
   if (!recent.length) {
     recent.push({ role: 'user', content: '（你在家里，随口跟室友搭一句话。）' })
+  } else if (recent[recent.length - 1].role !== 'user') {
+    // 关键是最后一条必须是 user 发言：若记录里最后一句就是自己说的，
+    // 方舟会返回 200 但一个字都不给（finish_reason=stop、completion_tokens=0）。
+    recent.push({ role: 'user', content: '（接着说一句家常话，15 字以内，别复述上面的话。）' })
   }
   return recent
 }
