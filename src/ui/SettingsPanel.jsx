@@ -1,8 +1,12 @@
-import { ExternalLink, RotateCcw, X } from 'lucide-react'
+import { ExternalLink, Home, RotateCcw, X } from 'lucide-react'
+import { isOwner, setOwner } from '../ai/owner.js'
 import { AI_MODE_META, PROVIDERS, providerReady } from '../ai/provider.js'
 import { AGENTS } from '../config/agents.js'
 
+import { useState } from 'react'
+
 export default function SettingsPanel({ config, houseChat, onUpdate, onReset, onClose }) {
+  const [owner, setOwnerState] = useState(isOwner)
   const mode = config.mode
   const account = config.providers?.[mode] ?? {}
   const meta = PROVIDERS[mode]
@@ -245,6 +249,35 @@ export default function SettingsPanel({ config, houseChat, onUpdate, onReset, on
               </button>
             </div>
           )}
+        </fieldset>
+
+        <fieldset className="field-group">
+          <legend>
+            <Home size={15} />
+            这台设备的身份
+          </legend>
+          <div className="auto-usage">
+            <span>
+              现在是 <strong>{owner ? '主人' : '客人'}</strong>：{owner
+                ? '进小屋一定有人出来迎接，说的是主人那几句。'
+                : '进小屋有一半概率被某位住客看见，说的是客人那几句。'}
+            </span>
+            <button
+              type="button"
+              className="mini-btn"
+              onClick={() => {
+                const next = !owner
+                setOwner(next)
+                setOwnerState(next)
+              }}
+            >
+              {owner ? '取消主人身份' : '我就是主人'}
+            </button>
+          </div>
+          <p className="field-hint">
+            身份只存在这台设备的浏览器里，不会上传。换手机也想当主人，就在链接后面加{' '}
+            <code>?owner=1</code> 打开一次。
+          </p>
         </fieldset>
 
         <div className="settings-actions">

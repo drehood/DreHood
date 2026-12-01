@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowUp, Coffee, Loader2, MessageCircle, Play, Trash2, X } from 'lucide-react'
+import { ArrowUp, Coffee, Loader2, MessageCircle, Play, Trash2, Users, X } from 'lucide-react'
+import { isOwner } from '../ai/owner.js'
 
 const timeLabel = (at) => {
   const d = new Date(at)
@@ -14,7 +15,7 @@ const sinceLabel = (at) => {
   return `${Math.floor(mins / 60)} 小时前聊过`
 }
 
-export default function HouseChat({ houseChat, onClose }) {
+export default function HouseChat({ houseChat, onClose, onOpenVisits }) {
   const { log, busy, lastError, clearLog, runNow, say, stats } = houseChat
   const [draft, setDraft] = useState('')
   const listRef = useRef(null)
@@ -44,9 +45,16 @@ export default function HouseChat({ houseChat, onClose }) {
             </p>
           </div>
         </div>
-        <button type="button" className="icon-btn" onClick={onClose} aria-label="关闭聊天记录">
-          <X size={18} />
-        </button>
+        <div className="panel-head-actions">
+          {isOwner() && onOpenVisits && (
+            <button type="button" className="icon-btn" onClick={onOpenVisits} aria-label="谁来过小窝">
+              <Users size={18} />
+            </button>
+          )}
+          <button type="button" className="icon-btn" onClick={onClose} aria-label="关闭聊天记录">
+            <X size={18} />
+          </button>
+        </div>
       </header>
 
       <div className="house-list" ref={listRef}>
@@ -65,7 +73,7 @@ export default function HouseChat({ houseChat, onClose }) {
           const gap = prev ? line.at - prev.at : Infinity
           const gapBig = gap > 20 * 60 * 1000
           const newRound = gap > 3 * 60 * 1000
-          const isUser = line.kind === 'user' || (!line.agentId && line.name === '你')
+          const isUser = line.kind === 'user'
 
           return (
             <div key={line.id}>
@@ -97,6 +105,7 @@ export default function HouseChat({ houseChat, onClose }) {
                       <div className="house-meta">
                         <strong>{line.name}</strong>
                         {line.kind === 'welcome' && <span className="house-tag">回来啦</span>}
+                        {line.kind === 'guest' && <span className="house-tag">访客</span>}
                         {line.demo && <span className="house-tag">演示</span>}
                         <span>{timeLabel(line.at)}</span>
                       </div>

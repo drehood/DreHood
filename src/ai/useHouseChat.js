@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { AGENTS } from '../config/agents.js'
 import { providerReady } from './provider.js'
+import { displayName } from './owner.js'
+import { fetchEvents, publishEvent } from './houseSync.js'
 
 const LOG_KEY = 'drehood.house.log.v1'
 const USAGE_KEY = 'drehood.house.usage.v1'
@@ -84,8 +86,26 @@ export function useHouseChat({ provider, config }) {
 
   const appendLine = useCallback(
     (line) => {
-      const next = [...logRef.current, { id: uid(), at: Date.now(), ...line }].slice(-MAX_LOG)
+      const full = { id: uid(), at: Date.now(), ...line }
+      const next = [...logRef.current, full].slice(-MAX_LOG)
       persistLog(next)
+      // 同步到公共频道，让别的设备也能看到这段对话（welcome 属于私人口吻，不广播）
+      if (!full.fromFeed && !full.demo && full.kind !== 'welcome') {
+        const author = full.kind === 'user' ? displayName() : null
+        publishEvent({
+          t: 'line',
+          line: {
+            id: full.id,
+            at: full.at,
+            agentId: full.agentId ?? null,
+            name: full.kind === 'user' ? author : full.name,
+            color: full.color,
+            text: full.text,
+            kind: full.kind ?? 'chat',
+            author,
+          },
+        })
+      }
     },
     [persistLog],
   )
@@ -246,9 +266,12 @@ export function useHouseChat({ provider, config }) {
 
   // 进门时的"有人看见你回来了"：本地台词，零 token
   const addWelcome = useCallback(
-    (agent) => {
+    (agent, { owner = false } = {}) => {
       if (!agent) return
-      const text = pick(agent.welcomeLines ?? agent.demoLines ?? ['回来了。'])
+      const pool = owner
+        ? agent.ownerWelcomeLines ?? agent.welcomeLines ?? agent.demoLines
+        : agent.welcomeLines ?? agent.demoLines
+      const text = pick(pool ?? ['回来了。'])
       appendLine({
         agentId: agent.id,
         name: agent.name,
@@ -288,6 +311,51 @@ export function useHouseChat({ provider, config }) {
     }
   }, [persistLog, persistUsage])
 
+  const [visits, setVisits] = useState([])
+
+  // 公共频道：别人的对话、访客记录（ntfy 只留 12 小时，更早的在 house-chat.json 里）
+  const mergeFeed = useCallback(async () => {
+    const events = await fetchEvents()
+    if (!events.length) return
+
+    const visitEvents = events.filter((e) => e.t === 'visit' && e.who)
+    if (visitEvents.length) {
+      const key = (v) => `${v.who}-${v.at}`
+      const map = new Map()
+      for (const v of visitEvents) map.set(key(v), v)
+      setVisits([...map.values()].sort((a, b) => b.at - a.at).slice(0, 80))
+    }
+
+    const shared = events.filter((e) => e.t === 'line' && e.line?.id)
+    if (!shared.length) return
+    const map = new Map()
+    for (const line of logRef.current) map.set(line.id, line)
+    for (const evt of shared) {
+      const line = evt.line
+      if (map.has(line.id)) continue // 自己发的那条保持原样（右对齐的"你"）
+      // 别人说的话左对齐显示，署名用他自己起的名字
+      const isUserLine = line.kind === 'user'
+      map.set(line.id, {
+        id: line.id,
+        at: line.at,
+        agentId: isUserLine ? null : line.agentId ?? null,
+        name: isUserLine ? line.author || '客人' : line.name,
+        color: line.color,
+        text: line.text,
+        kind: isUserLine ? 'guest' : line.kind ?? 'chat',
+        fromFeed: true,
+      })
+    }
+    const merged = [...map.values()].sort((a, b) => a.at - b.at).slice(-MAX_LOG)
+    if (merged.length !== logRef.current.length) persistLog(merged)
+  }, [persistLog])
+
+  // 客人进门时报一声，主人那边就能看到"某某来了"
+  const logVisit = useCallback((who) => {
+    if (!who) return
+    publishEvent({ t: 'visit', who })
+  }, [])
+
   // 定时器：只在页面可见时跑，且遵守"每小时段数 + 每天调用数"两道闸
   useEffect(() => {
     if (rules.enabled === false) return undefined
@@ -313,9 +381,17 @@ export function useHouseChat({ provider, config }) {
   // 服务端记录：进页拉一次，之后每 5 分钟同步
   useEffect(() => {
     mergeServerLog()
-    const timer = setInterval(mergeServerLog, SERVER_POLL_MS)
-    return () => clearInterval(timer)
-  }, [mergeServerLog])
+    mergeFeed()
+    const timer = setInterval(() => {
+      mergeServerLog()
+      mergeFeed()
+    }, SERVER_POLL_MS)
+    const fast = setInterval(mergeFeed, 60000)
+    return () => {
+      clearInterval(timer)
+      clearInterval(fast)
+    }
+  }, [mergeServerLog, mergeFeed])
 
   const perHour = clamp(rules.conversationsPerHour, 1, 6, 1)
   const maxDay = clamp(rules.maxCallsPerDay, 4, 200, 40)
@@ -325,6 +401,9 @@ export function useHouseChat({ provider, config }) {
     busy,
     lastError,
     clearLog,
+    visits,
+    refreshFeed: mergeFeed,
+    logVisit,
     runNow: () => runConversation({ manual: true }),
     say,
     addWelcome,

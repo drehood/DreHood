@@ -1893,3 +1893,108 @@ code {
 .house-bubble--me .house-meta strong {
   color: #ffc892;
 }
+
+/* 客人起名弹窗 */
+.guest-gate {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: radial-gradient(circle at 50% 40%, rgba(20, 16, 28, 0.72), rgba(8, 7, 12, 0.92));
+  backdrop-filter: blur(6px);
+}
+
+.guest-card {
+  width: min(440px, 100%);
+  padding: 26px 24px 20px;
+  border-radius: 18px;
+  border: 1px solid rgba(255, 190, 130, 0.22);
+  background: linear-gradient(160deg, rgba(38, 32, 46, 0.96), rgba(22, 19, 28, 0.96));
+  box-shadow: 0 22px 60px rgba(0, 0, 0, 0.5);
+  color: #f4eee8;
+}
+
+.guest-card h3 {
+  margin: 0 0 8px;
+  font-size: 20px;
+  letter-spacing: 0.4px;
+}
+
+.guest-lead {
+  margin: 0 0 16px;
+  font-size: 13px;
+  line-height: 1.7;
+  color: rgba(244, 238, 232, 0.72);
+}
+
+.guest-input {
+  width: 100%;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.06);
+  color: #fff;
+  font-size: 15px;
+  outline: none;
+}
+
+.guest-input:focus {
+  border-color: rgba(255, 162, 92, 0.7);
+  box-shadow: 0 0 0 3px rgba(255, 162, 92, 0.16);
+}
+
+.guest-actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.guest-actions .primary-btn {
+  flex: 1;
+  padding: 11px 16px;
+  border-radius: 12px;
+  border: none;
+  background: linear-gradient(135deg, #ffb072, #ff8f4d);
+  color: #2a1808;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.guest-foot {
+  margin: 12px 0 0;
+  font-size: 11px;
+  color: rgba(244, 238, 232, 0.45);
+}
+
+/* 访客记录行 */
+.visit-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 4px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+  font-size: 14px;
+  color: #efe7de;
+}
+
+.visit-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #ffa25c;
+  box-shadow: 0 0 10px rgba(255, 162, 92, 0.6);
+}
+
+.visit-time {
+  margin-left: auto;
+  font-size: 12px;
+  color: rgba(239, 231, 222, 0.5);
+}
+
+.panel-head-actions {
+  display: flex;
+  gap: 6px;
+}

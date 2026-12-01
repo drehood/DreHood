@@ -5,6 +5,8 @@ import SideDock from './ui/SideDock.jsx'
 import ChatPanel from './ui/ChatPanel.jsx'
 import ExplorePanel from './ui/ExplorePanel.jsx'
 import SettingsPanel from './ui/SettingsPanel.jsx'
+import { claimOwnerFromUrl, isOwner, readGuestName, setGuestName } from './ai/owner.js'
+import VisitsPanel from './ui/VisitsPanel.jsx'
 import NookFeed from './ui/NookFeed.jsx'
 import HouseChat from './ui/HouseChat.jsx'
 import DuetPanel from './ui/DuetPanel.jsx'
@@ -28,7 +30,7 @@ export default function App() {
   // 支持 ?panel=chat|explore|settings 直接打开面板，方便截图与调试
   const [panel, setPanel] = useState(() => {
     const p = new URLSearchParams(window.location.search).get('panel')
-    return ['chat', 'explore', 'settings', 'feed', 'duet', 'house'].includes(p) ? p : null
+    return ['chat', 'explore', 'settings', 'feed', 'duet', 'house', 'visits'].includes(p) ? p : null
   })
   const [toast, setToast] = useState(null)
   const [resetToken, setResetToken] = useState(0)
@@ -37,6 +39,9 @@ export default function App() {
     const id = new URLSearchParams(window.location.search).get('agent')
     return AGENTS.find((agent) => agent.id === id) ?? null
   })
+  const [guestAsk, setGuestAsk] = useState(false)
+  const [guestDraft, setGuestDraft] = useState('')
+  const visitedLogged = useRef(false)
   const greeted = useRef(new Set())
   const welcomedFor = useRef(null)
 
@@ -57,15 +62,38 @@ export default function App() {
 
   const showToast = useCallback((message) => setToast(message), [])
 
-  // 回到小屋时，有一半概率被某位住客"看见"，在群聊里留一句欢迎
+  // 客人第一次来，先问名字；问过一次就记住这台设备
+  useEffect(() => {
+    if (!booted || space.scene !== 'room') return
+    claimOwnerFromUrl() // 先处理 ?owner=1，免得主人被当成客人拦住
+    if (isOwner()) return
+    if (!readGuestName()) setGuestAsk(true)
+  }, [booted, space.scene])
+
+  // 客人的这次到访报给主人（主人自己的到访不打扰）
+  useEffect(() => {
+    if (!booted || space.scene !== 'room' || visitedLogged.current) return
+    visitedLogged.current = true
+    if (isOwner()) return
+    const name = readGuestName()
+    if (name) houseChat.logVisit(name)
+  }, [booted, space.scene, houseChat])
+
+  // 链接里带 ?owner=1 时，把这台设备认领为小屋主人
+  useEffect(() => {
+    if (booted) claimOwnerFromUrl()
+  }, [booted])
+
+  // 回到小屋：主人一到一定有人欢迎；客人则一半概率被"看见"
   useEffect(() => {
     if (!booted || space.scene !== 'room' || welcomedFor.current === spaceId) return
     welcomedFor.current = spaceId
-    if (Math.random() >= 0.5) return
+    const owner = claimOwnerFromUrl() || isOwner()
+    if (!owner && Math.random() >= 0.5) return
     const pool = houseChat.readyAgents()
     if (!pool.length) return
     const agent = pool[Math.floor(Math.random() * pool.length)]
-    const text = houseChat.addWelcome(agent)
+    const text = houseChat.addWelcome(agent, { owner })
     if (text) showToast(`${agent.name}：${text}`)
   }, [booted, space.scene, spaceId, houseChat, showToast])
 
@@ -187,7 +215,19 @@ export default function App() {
       {panel === 'feed' && space.scene === 'room' && <NookFeed onClose={() => setPanel(null)} />}
 
       {panel === 'house' && space.scene === 'room' && (
-        <HouseChat houseChat={houseChat} onClose={() => setPanel(null)} />
+        <HouseChat
+          houseChat={houseChat}
+          onClose={() => setPanel(null)}
+          onOpenVisits={() => setPanel('visits')}
+        />
+      )}
+
+      {panel === 'visits' && isOwner() && (
+        <VisitsPanel
+          visits={houseChat.visits}
+          onClose={() => setPanel(null)}
+          onRefresh={houseChat.refreshFeed}
+        />
       )}
 
       {panel === 'duet' && space.scene === 'room' && (
@@ -219,6 +259,49 @@ export default function App() {
           }}
           onClose={() => setPanel(null)}
         />
+      )}
+
+      {guestAsk && (
+        <div className="guest-gate" role="dialog" aria-modal="true" aria-label="欢迎来到小窝">
+          <div className="guest-card">
+            <h3>欢迎来到小窝</h3>
+            <p className="guest-lead">这里的灯都开着。你是来做客的——先说说，你叫什么名字？</p>
+            <form
+              onSubmit={(event) => {
+                event.preventDefault()
+                const name = setGuestName(guestDraft) || '客人'
+                setGuestAsk(false)
+                houseChat.logVisit(name)
+                showToast(`你好，${name}。`)
+              }}
+            >
+              <input
+                autoFocus
+                className="guest-input"
+                value={guestDraft}
+                maxLength={12}
+                placeholder="比如：小明"
+                onChange={(event) => setGuestDraft(event.target.value)}
+              />
+              <div className="guest-actions">
+                <button type="submit" className="primary-btn">
+                  进去随便逛逛
+                </button>
+                <button
+                  type="button"
+                  className="ghost-btn"
+                  onClick={() => {
+                    setGuestAsk(false)
+                    setGuestName('')
+                  }}
+                >
+                  先不进名字
+                </button>
+              </div>
+            </form>
+            <p className="guest-foot">名字只存在你这台设备的浏览器里。</p>
+          </div>
+        </div>
       )}
 
       {toast && (
