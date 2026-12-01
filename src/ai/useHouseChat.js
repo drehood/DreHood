@@ -59,6 +59,12 @@ const clamp = (value, min, max, fallback) => {
   return Math.min(max, Math.max(min, Math.round(n)))
 }
 
+// 深夜静默：01:30–07:00 不自动开口，省额度，也符合"人都睡了"的设定
+export const isQuietHour = (date = new Date()) => {
+  const mins = date.getHours() * 60 + date.getMinutes()
+  return mins >= 90 && mins < 420
+}
+
 export function useHouseChat({ provider, config, online = [], ambient = null }) {
   const [log, setLog] = useState(() => {
     // 老记录里自己发的话没有身份标记，按当前设备身份补上，免得访客的话被当成主人说的
@@ -236,6 +242,7 @@ export function useHouseChat({ provider, config, online = [], ambient = null }) 
   const runConversation = useCallback(
     async ({ manual = false } = {}) => {
       if (running.current) return false
+      if (!manual && isQuietHour()) return false // 半夜不自己聊
       const turns = clamp(rules.turns, 2, 4, 2)
       const maxDay = clamp(rules.maxCallsPerDay, 4, 200, 40)
       const pool = readyAgents()

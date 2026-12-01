@@ -307,6 +307,18 @@ const callModel = async (provider, agent, lines, extraUser = null) => {
 }
 
 const main = async () => {
+  // 北京时间 01:30–07:00 静默，省额度也符合作息
+  const nowParts = new Intl.DateTimeFormat('zh-CN', {
+    timeZone: 'Asia/Shanghai', hour: '2-digit', minute: '2-digit', hour12: false,
+  }).formatToParts(new Date())
+  const hh = Number(nowParts.find((p) => p.type === 'hour')?.value || 0)
+  const mm = Number(nowParts.find((p) => p.type === 'minute')?.value || 0)
+  const mins = hh * 60 + mm
+  if (mins >= 90 && mins < 420) {
+    console.log('北京时间 01:30–07:00 静默，本次不开口')
+    return
+  }
+
   const enabled = Object.values(PROVIDERS).filter((p) => p.key && AGENTS.some((a) => a.id === p.agentId))
   if (enabled.length < 2) {
     console.log('密钥不足两位住客，本次跳过（需要 ARK_API_KEY；DEEPSEEK_API_KEY 可不填）')

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { ArrowUp, Coffee, Compass, Loader2, MessageCircle, Play, Radio, Trash2, Users, X } from 'lucide-react'
 import { isOwner, readGuestName } from '../ai/owner.js'
+import { isQuietHour } from '../ai/useHouseChat.js'
 
 const timeLabel = (at) => {
   const d = new Date(at)
@@ -170,6 +171,7 @@ export default function HouseChat({ houseChat, onClose, onOpenVisits, onOpenOnli
           <MessageCircle size={14} strokeWidth={1.6} />
           <span>
             今日 {stats.callsToday}/{stats.maxCallsToday} 次调用 · 本小时 {stats.convosThisHour}/{stats.perHour} 段
+            {isQuietHour() ? ' · 夜间静默中（01:30–07:00）' : ''}
           </span>
         </div>
         <div className="house-actions">
