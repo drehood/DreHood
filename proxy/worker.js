@@ -9,6 +9,8 @@ const WIKI_SEARCH = 'https://zh.wikipedia.org/w/api.php?action=query&list=search
 const WIKI_PAGE = 'https://zh.wikipedia.org/api/rest_v1/page/summary/'
 // 抖音热榜：抖音网页版还在用的公开接口，不需要登录
 const DOUYIN_HOT = 'https://www.iesdouyin.com/web/api/v2/hotsearch/billboard/word/'
+// B 站热门：公开接口，不需要登录，能拿到标题、简介、UP 主、播放量
+const BILI_POPULAR = 'https://api.bilibili.com/x/web-interface/popular?ps=12&pn=1'
 
 const corsHeaders = (origin, allow) => ({
   'Access-Control-Allow-Origin': allow ? origin : SITE,
@@ -52,6 +54,26 @@ export default {
           })
         } catch (err) {
           return json(502, { error: { message: `douyin fetch failed: ${err}` } }, headers)
+        }
+      }
+      if (url.pathname === '/web/bili') {
+        if (!allow && origin) return json(403, { error: { message: 'origin not allowed' } }, headers)
+        try {
+          const res = await fetch(BILI_POPULAR, {
+            headers: {
+              'user-agent': 'Mozilla/5.0 (DreHood)',
+              referer: 'https://www.bilibili.com/',
+              accept: 'application/json',
+            },
+            cf: { cacheTtl: 300, cacheEverything: true },
+          })
+          const text = await res.text()
+          return new Response(text, {
+            status: res.status,
+            headers: { ...headers, 'content-type': 'application/json; charset=utf-8', 'cache-control': 'public, max-age=180' },
+          })
+        } catch (err) {
+          return json(502, { error: { message: `bili fetch failed: ${err}` } }, headers)
         }
       }
       if (url.pathname === '/web/search' || url.pathname === '/web/page') {
