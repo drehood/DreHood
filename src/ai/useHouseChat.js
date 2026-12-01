@@ -127,6 +127,7 @@ export function useHouseChat({ provider, config, online = [] }) {
             author: me ? me.name : null,
             role: me ? me.role : null,
             web: Boolean(full.web),
+            via: full.via ?? null,
           },
         })
       }
@@ -331,6 +332,7 @@ export function useHouseChat({ provider, config, online = [] }) {
           text: `刚想查「${topic || '点东西'}」，网上没翻到靠谱的说法，先记着。`,
           demo: isDemo,
           web: true,
+          via: 'wiki',
         })
         if (!isDemo) bumpUsage(1)
         return true
@@ -356,6 +358,7 @@ export function useHouseChat({ provider, config, online = [] }) {
         text: String(reply || '').trim(),
         demo: isDemo,
         web: true,
+        via: 'wiki',
       })
 
       // 带回来的东西，让另一位住客接一句，变成两个人聊这件事
@@ -386,21 +389,6 @@ export function useHouseChat({ provider, config, online = [] }) {
       setBusy(false)
     }
   }, [appendLine, askAgent, bumpUsage, isDemo, provider, readyAgents, rules.maxCallsPerDay])
-
-  // 主人不在的时候，自己每小时出门逛一次（只在开着页面的访客设备上跑）
-  const autoBrowseAt = useRef(0)
-  useEffect(() => {
-    if (!rules.enabled) return undefined
-    const tick = () => {
-      if (isOwner()) return // 主人这台开着，就当他在场
-      if ((onlineRef.current ?? []).some((p) => p.owner)) return
-      if (Date.now() - autoBrowseAt.current < 55 * 60 * 1000) return
-      autoBrowseAt.current = Date.now()
-      browse({ discuss: true })
-    }
-    const timer = setInterval(tick, 10 * 60 * 1000)
-    return () => clearInterval(timer)
-  }, [browse, rules.enabled])
 
   // 你在同一个频道里说话：落一条"你"的发言，再让一位住客接一句
   const say = useCallback(
@@ -553,6 +541,7 @@ export function useHouseChat({ provider, config, online = [] }) {
         text: line.text,
         kind: isUserLine ? (fromOwner ? 'owner' : 'guest') : line.kind ?? 'chat',
         web: Boolean(line.web),
+        via: line.via ?? null,
         fromFeed: true,
       })
     }

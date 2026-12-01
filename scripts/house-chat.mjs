@@ -32,8 +32,6 @@ const PROVIDERS = {
   },
 }
 
-const TURNS = Number(process.env.HOUSE_TURNS || 2)
-
 const readRaw = async () => {
   try {
     const data = JSON.parse(await fs.readFile(OUT, 'utf8'))
@@ -56,7 +54,7 @@ const readLog = async () => {
 const buildMessages = (agent, lines) => {
   const recent = lines.slice(-10).map((line) => ({
     role: line.agentId === agent.id ? 'assistant' : 'user',
-    content: `${line.name}：${line.text}`,
+    content: `${line.name}${line.via === 'douyin' ? '（刚刷抖音回来）' : line.via === 'wiki' ? '（刚查完资料回来）' : ''}：${line.text}`,
   }))
   if (!recent.length) {
     recent.push({ role: 'user', content: '（你在家里，随口跟室友搭一句话。）' })
@@ -139,15 +137,71 @@ const postChat = async (provider, body) => {
   )
 }
 
-const callModel = async (provider, agent, lines) => {
+// 抓外部资料：先用 IPv4 直连（GitHub 机器 IPv6 出口不通），失败再回退 fetch
+const getText = (url) =>
+  new Promise((resolve, reject) => {
+    const u = new URL(url)
+    const req = https.request(
+      { hostname: u.hostname, port: u.port || 443, path: u.pathname + u.search, method: 'GET', family: 4, timeout: 20000, headers: { 'user-agent': 'DreHood/0.2' } },
+      (res) => {
+        let data = ''
+        res.setEncoding('utf8')
+        res.on('data', (chunk) => {
+          data += chunk
+        })
+        res.on('end', () => resolve({ ok: res.statusCode >= 200 && res.statusCode < 300, status: res.statusCode, body: data }))
+      },
+    )
+    req.on('timeout', () => req.destroy(new Error('抓取超时 20 秒')))
+    req.on('error', reject)
+    req.end()
+  })
+
+const getJson = async (url) => {
+  try {
+    const res = await getText(url)
+    if (!res.ok) throw new Error(`HTTP ${res.status}`)
+    return JSON.parse(res.body)
+  } catch (err) {
+    const res = await fetch(url, { signal: AbortSignal.timeout(20000) })
+    if (!res.ok) throw new Error(`HTTP ${res.status}`)
+    return res.json()
+  }
+}
+
+// 抖音热榜：这是抖音网页版还在用的公开接口，不需要登录
+const fetchDouyinHot = async () => {
+  const data = await getJson('https://www.iesdouyin.com/web/api/v2/hotsearch/billboard/word/')
+  const words = Array.isArray(data?.word_list) ? data.word_list : []
+  return words.slice(0, 20).map((w) => ({ word: String(w.word || '').trim(), hot: w.hot_value })).filter((w) => w.word)
+}
+
+// 查资料走自己的代理（维基在大陆连不上，代理在 Cloudflare 上抓）
+const PROXY_WEB = 'https://drehood-proxy.netlify.app/web'
+const fetchWiki = async (topic) => {
+  const search = await getJson(`${PROXY_WEB}/search?q=${encodeURIComponent(topic)}`)
+  const first = search?.query?.search?.[0]
+  if (!first) return null
+  const page = await getJson(`${PROXY_WEB}/page?q=${encodeURIComponent(first.title)}`)
+  const extract = String(page?.extract || first.title || '').replace(/\s+/g, ' ').trim()
+  if (!extract) return null
+  return { title: page?.title || first.title, extract: extract.slice(0, 320) }
+}
+
+// 单数小时刷抖音，双数小时查资料；同一小时结果固定，便于复现
+const WIKI_TOPICS = ['南极的企鹅怎么过冬', '咖啡因为什么提神', '极光怎么形成', '深海生物怎么发光', '为什么会有四季', '竹子为什么长得快', '睡眠时大脑在做什么', '黑洞是什么', '蜜蜂怎么找回家的路', '城市里的热岛效应']
+
+const callModel = async (provider, agent, lines, extraUser = null) => {
+  const messages = [
+    { role: 'system', content: buildPersonaPrompt(agent, { roomChat: true }) },
+    ...buildMessages(agent, lines),
+  ]
+  if (extraUser) messages.push({ role: 'user', content: extraUser })
   const baseBody = {
     model: provider.model,
     temperature: 0.8,
     max_tokens: 300,
-    messages: [
-      { role: 'system', content: buildPersonaPrompt(agent, { roomChat: true }) },
-      ...buildMessages(agent, lines),
-    ],
+    messages,
   }
   // 方舟的 deepseek / doubao-seed 默认开深度思考，思维链会吃掉 max_tokens 让正文为空；
   // 闲聊用不着思考，先请求关闭；万一该模型不认这个参数（400），退回不带参数的版本。
@@ -192,26 +246,81 @@ const main = async () => {
 
   const lines = await readLog()
   const baseAt = Date.now()
+  const hour = new Date().getHours()
 
-  for (let i = 0; i < TURNS; i += 1) {
-    const provider = enabled[i % enabled.length]
-    const agent = AGENTS.find((a) => a.id === provider.agentId)
-    try {
-      const text = await callModel(provider, agent, lines)
-      lines.push({
-        id: `w-${baseAt}-${i}`,
-        at: baseAt + i * 1000,
-        agentId: agent.id,
-        name: agent.name,
-        color: agent.color,
-        text,
-        source: 'actions',
-      })
-      console.log(`${agent.name}: ${text}`)
-    } catch (err) {
-      console.error(`本段失败：${err.message}`)
-      break
+  // 每轮：一个人"出门"（刷抖音或查资料），另一个接一句，形成两人讨论
+  const idxA = hour % enabled.length
+  const providerA = enabled[idxA]
+  const providerB = enabled[(idxA + 1) % enabled.length]
+  const agentA = AGENTS.find((a) => a.id === providerA.agentId)
+  const agentB = AGENTS.find((a) => a.id === providerB.agentId)
+  if (!agentA || !agentB) {
+    console.log('住客配置不完整，本次跳过')
+    return
+  }
+
+  let via = 'douyin'
+  let extraA = ''
+  let brief = ''
+  try {
+    if (hour % 2 === 0) {
+      const hot = await fetchDouyinHot()
+      if (hot.length) {
+        const pick = hot[hour % hot.length]
+        brief = `热榜：${pick.word}`
+        extraA = `你刚打开抖音刷了一会儿，热榜上有一条「${pick.word}」（热度 ${pick.hot ?? '很高'}）。用一两句话跟屋里人说你刷到的事，带点你自己的反应，别说你没看到的内容。`
+      }
     }
+    if (!extraA) {
+      via = 'wiki'
+      const topic = WIKI_TOPICS[hour % WIKI_TOPICS.length]
+      const page = await fetchWiki(topic)
+      if (page) {
+        brief = `百科：${page.title}`
+        extraA = `你刚上网查资料，看到这段：${page.extract}（来源：中文维基百科《${page.title}》）。用一两句口语跟屋里人说说你查到的事，别提"维基百科"这个名字。`
+      }
+    }
+  } catch (err) {
+    console.warn(`抓资料失败（${err.message}），这轮就随便聊两句`)
+  }
+
+  try {
+    const textA = await callModel(
+      providerA,
+      agentA,
+      lines,
+      extraA || '（你在家里，刚出门转了一圈回来，随口说一句今天看到的事。）',
+    )
+    lines.push({
+      id: `w-${baseAt}-0`,
+      at: baseAt,
+      agentId: agentA.id,
+      name: agentA.name,
+      color: agentA.color,
+      text: textA,
+      source: 'actions',
+      via: extraA ? via : null,
+    })
+    console.log(`${agentA.name}${brief ? `（${brief}）` : ''}: ${textA}`)
+
+    const textB = await callModel(
+      providerB,
+      agentB,
+      lines,
+      `【刚才】${agentA.name}刚说了上面那句，你接一句：给点你自己的看法或者追问一句，1～2 句，别复述已经说过的内容。`,
+    )
+    lines.push({
+      id: `w-${baseAt}-1`,
+      at: baseAt + 2000,
+      agentId: agentB.id,
+      name: agentB.name,
+      color: agentB.color,
+      text: textB,
+      source: 'actions',
+    })
+    console.log(`${agentB.name}: ${textB}`)
+  } catch (err) {
+    console.error(`本段失败：${err.message}`)
   }
 
   const trimmed = lines.slice(-MAX_LINES)

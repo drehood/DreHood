@@ -117,7 +117,9 @@ export default function HouseChat({ houseChat, onClose, onOpenVisits, onOpenOnli
                         {line.kind === 'welcome' && <span className="house-tag">回来啦</span>}
                         {line.kind === 'guest' && <span className="house-tag">访客</span>}
                         {line.kind === 'owner' && <span className="house-tag house-tag--owner">主人</span>}
-                        {line.web && <span className="house-tag">刚出门回来</span>}
+                        {line.via === 'douyin' && <span className="house-tag">刚刷抖音回来</span>}
+                        {line.via === 'wiki' && <span className="house-tag">刚查完资料回来</span>}
+                        {line.web && !line.via && <span className="house-tag">刚出门回来</span>}
                         {line.demo && <span className="house-tag">演示</span>}
                         <span>{timeLabel(line.at)}</span>
                       </div>
