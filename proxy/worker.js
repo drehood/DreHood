@@ -7,6 +7,8 @@ const SITE = 'https://drehood.github.io'
 // 住客"上网"用的百科接口：维基在大陆访问不到，所以绕到 Worker 这边抓
 const WIKI_SEARCH = 'https://zh.wikipedia.org/w/api.php?action=query&list=search&format=json&srlimit=3&srsearch='
 const WIKI_PAGE = 'https://zh.wikipedia.org/api/rest_v1/page/summary/'
+// 抖音热榜：抖音网页版还在用的公开接口，不需要登录
+const DOUYIN_HOT = 'https://www.iesdouyin.com/web/api/v2/hotsearch/billboard/word/'
 
 const corsHeaders = (origin, allow) => ({
   'Access-Control-Allow-Origin': allow ? origin : SITE,
@@ -36,6 +38,22 @@ export default {
 
     if (request.method === 'GET') {
       const url = new URL(request.url)
+      if (url.pathname === '/web/douyin') {
+        if (!allow && origin) return json(403, { error: { message: 'origin not allowed' } }, headers)
+        try {
+          const res = await fetch(DOUYIN_HOT, {
+            headers: { 'user-agent': 'Mozilla/5.0 (DreHood)', accept: 'application/json' },
+            cf: { cacheTtl: 300, cacheEverything: true },
+          })
+          const text = await res.text()
+          return new Response(text, {
+            status: res.status,
+            headers: { ...headers, 'content-type': 'application/json; charset=utf-8', 'cache-control': 'public, max-age=120' },
+          })
+        } catch (err) {
+          return json(502, { error: { message: `douyin fetch failed: ${err}` } }, headers)
+        }
+      }
       if (url.pathname === '/web/search' || url.pathname === '/web/page') {
         if (!allow && origin) return json(403, { error: { message: 'origin not allowed' } }, headers)
         const q = String(url.searchParams.get('q') || '').slice(0, 80)

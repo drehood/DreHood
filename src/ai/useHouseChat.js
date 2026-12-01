@@ -3,7 +3,7 @@ import { AGENTS } from '../config/agents.js'
 import { providerReady } from './provider.js'
 import { identity, isOwner } from './owner.js'
 import { fetchEvents, publishEvent } from './houseSync.js'
-import { lookup, topicFromText } from './webLookup.js'
+import { douyinHot, lookup, topicFromText } from './webLookup.js'
 
 const LOG_KEY = 'drehood.house.log.v1'
 const USAGE_KEY = 'drehood.house.usage.v1'
@@ -179,7 +179,7 @@ export function useHouseChat({ provider, config, online = [] }) {
     if (facts?.extract) {
       recent.push({
         role: 'user',
-        content: `【网上查到的资料】${facts.extract}（来源：中文维基百科《${facts.title}》）\n回答时可以用上这些；如果跟问题无关，就当没看见，别硬套。`,
+        content: `【刚看到的】${facts.extract}（来源：${facts.source || `中文维基百科《${facts.title}》`}）\n你可以当作自己刚刷到／刚查到这些，回答时用上；跟问题无关就当没看见，别硬套。`,
       })
     }
     // 如果最后一句是人说的，就把"现在要回应谁、什么身份"钉在结尾，防止模型拿历史里的昵称乱认人
@@ -417,11 +417,17 @@ export function useHouseChat({ provider, config, online = [] }) {
 
       // 话里带"查/搜/资料"就先去网上翻一下，翻不到就算了
       let facts = null
-      if (!isDemo && /查|搜|资料|百科|网上/.test(text)) {
+      if (!isDemo && /抖音|刷视频|短视频|热榜/.test(text)) {
+        const words = await douyinHot(6)
+        if (words.length) {
+          facts = { title: '抖音热榜', source: '抖音热榜', extract: `当前热榜：${words.join('、')}` }
+        }
+      } else if (!isDemo && /查|搜|资料|百科|网上/.test(text)) {
         const topic = topicFromText(text)
         if (topic) {
           try {
             facts = await lookup(topic)
+            if (facts) facts.source = `中文维基百科《${facts.title}》`
           } catch {
             facts = null
           }

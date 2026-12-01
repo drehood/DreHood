@@ -66,3 +66,16 @@ export function topicFromText(text) {
     .trim()
   return stripped.length >= 2 ? stripped.slice(0, 40) : ''
 }
+
+// 刷抖音：只取热榜词，够住客聊两句，不碰视频流
+export async function douyinHot(limit = 6) {
+  try {
+    const res = await fetch(`${BASE}/douyin`, { cache: 'no-store' })
+    if (!res.ok) return []
+    const data = await res.json()
+    const words = Array.isArray(data?.word_list) ? data.word_list : []
+    return words.slice(0, limit).map((w) => String(w.word || '').trim()).filter(Boolean)
+  } catch {
+    return []
+  }
+}
