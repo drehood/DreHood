@@ -1,6 +1,6 @@
 import { ExternalLink, Home, RotateCcw, X } from 'lucide-react'
 import { isOwner, setOwner } from '../ai/owner.js'
-import { AI_MODE_META, PROVIDERS, providerReady } from '../ai/provider.js'
+import { AI_MODE_META, PROVIDERS, createProvider, providerReady } from '../ai/provider.js'
 import { AGENTS } from '../config/agents.js'
 
 import { useState } from 'react'
@@ -16,6 +16,23 @@ export default function SettingsPanel({ config, houseChat, onUpdate, onReset, on
 
   const patchAccount = (patch) =>
     onUpdate({ providers: { [mode]: { ...(config.providers?.[mode] ?? {}), ...patch } } })
+
+  const [probe, setProbe] = useState({ busy: false, text: '' })
+
+  // 用当前这套配置真发一次请求，把结果（成功回复或具体报错）显示在设置页里
+  const runProbe = async () => {
+    setProbe({ busy: true, text: '正在请求…' })
+    try {
+      const provider = createProvider(config)
+      const reply = await provider.send({
+        messages: [{ role: 'user', content: '只说两个字：在的' }],
+        systemPrompt: '你是连接测试助手，回答越短越好。',
+      })
+      setProbe({ busy: false, text: `成功：${reply}` })
+    } catch (error) {
+      setProbe({ busy: false, text: `失败：${error?.message || String(error)}` })
+    }
+  }
 
   return (
     <section className="panel sheet-panel" aria-label="设置">
@@ -122,6 +139,14 @@ export default function SettingsPanel({ config, houseChat, onUpdate, onReset, on
                 )}
               </p>
               <p className="field-hint">密钥只存在这台设备的 browser localStorage，不会提交到仓库。</p>
+            </div>
+
+            <div className="field">
+              <label>连接测试</label>
+              <button type="button" className="ghost-btn" onClick={runProbe} disabled={probe.busy}>
+                {probe.busy ? '正在测试…' : '用当前配置发一句话'}
+              </button>
+              {probe.text && <p className="field-hint">{probe.text}</p>}
             </div>
 
             <div className="field">

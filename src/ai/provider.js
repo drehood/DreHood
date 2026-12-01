@@ -145,58 +145,71 @@ function createRemoteProvider(config) {
         throw new Error(`请先在设置里填入 ${meta.short} 的 API Key`)
       }
 
-      const controller = new AbortController()
-      const timer = setTimeout(() => controller.abort(), 45000)
-
       const system = agent
         ? buildPersonaPrompt(agent, { roomChat: Boolean(options?.roomChat) })
         : systemPrompt || config.systemPrompt
 
-      try {
-        const res = await fetch(`${baseUrl}/chat/completions`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
-          },
-          body: JSON.stringify({
-            model,
-            ...(isArkEndpoint(baseUrl) ? { thinking: { type: 'disabled' } } : {}),
-            temperature: Number(config.temperature) || 0.7,
-            messages: [{ role: 'system', content: system }, ...messages],
-          }),
-          signal: controller.signal,
-        })
+      const payload = JSON.stringify({
+        model,
+        ...(isArkEndpoint(baseUrl) ? { thinking: { type: 'disabled' } } : {}),
+        temperature: Number(config.temperature) || 0.7,
+        messages: [{ role: 'system', content: system }, ...messages],
+      })
 
-        if (!res.ok) {
-          let detail = ''
-          try {
-            const body = await res.json()
-            detail = body?.error?.message || body?.message || ''
-          } catch {
-            detail = await res.text().catch(() => '')
+      // 网络抖动（尤其手机切网、VPN 重连）时 fetch 会直接 TypeError，重试一次通常就好了
+      let lastErr = null
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        const controller = new AbortController()
+        const timer = setTimeout(() => controller.abort(), 45000)
+        try {
+          const res = await fetch(`${baseUrl}/chat/completions`, {
+            method: 'POST',
+            mode: 'cors',
+            credentials: 'omit',
+            headers: {
+              'Content-Type': 'application/json',
+              ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
+            },
+            body: payload,
+            signal: controller.signal,
+          })
+
+          if (!res.ok) {
+            let detail = ''
+            try {
+              const body = await res.json()
+              detail = body?.error?.message || body?.message || ''
+            } catch {
+              detail = await res.text().catch(() => '')
+            }
+            const apiErr = new Error(
+              `${meta.short} 接口返回 ${res.status}${detail ? `：${String(detail).slice(0, 160)}` : ''}`,
+            )
+            apiErr.retryable = false
+            throw apiErr
           }
-          throw new Error(
-            `${meta.short} 接口返回 ${res.status}${detail ? `：${String(detail).slice(0, 160)}` : ''}`,
-          )
-        }
 
-        const data = await res.json()
-        const msg = data?.choices?.[0]?.message ?? {}
-        const content = msg.content || msg.reasoning_content
-        if (!content) throw new Error('接口响应中没有可用的回复内容')
-        return String(content).trim()
-      } catch (err) {
-        if (err?.name === 'AbortError') throw new Error('请求超时（45 秒），请检查接口地址是否可访问')
-        if (err?.message?.includes('Failed to fetch')) {
-          throw new Error(
-            `无法连接 ${baseUrl}/chat/completions：${err.name || 'Error'} ${err.message || ''}（地址不通或被跨域拦截）`,
-          )
+          const data = await res.json()
+          const msg = data?.choices?.[0]?.message ?? {}
+          const content = msg.content || msg.reasoning_content
+          if (!content) {
+            const emptyErr = new Error('接口响应中没有可用的回复内容')
+            emptyErr.retryable = false
+            throw emptyErr
+          }
+          return String(content).trim()
+        } catch (err) {
+          if (err?.name === 'AbortError') throw new Error('请求超时（45 秒），请检查接口地址是否可访问')
+          if (err?.retryable === false) throw err
+          lastErr = err
+          if (attempt === 0) await new Promise((resolve) => setTimeout(resolve, 800))
+        } finally {
+          clearTimeout(timer)
         }
-        throw err
-      } finally {
-        clearTimeout(timer)
       }
+      throw new Error(
+        `无法连接 ${baseUrl}/chat/completions：${lastErr?.name || 'Error'} ${lastErr?.message || ''}`,
+      )
     },
   }
 }
