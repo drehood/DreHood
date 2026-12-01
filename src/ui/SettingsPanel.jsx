@@ -2,10 +2,13 @@ import { ExternalLink, RotateCcw, X } from 'lucide-react'
 import { AI_MODE_META, PROVIDERS, providerReady } from '../ai/provider.js'
 import { AGENTS } from '../config/agents.js'
 
-export default function SettingsPanel({ config, onUpdate, onReset, onClose }) {
+export default function SettingsPanel({ config, houseChat, onUpdate, onReset, onClose }) {
   const mode = config.mode
   const account = config.providers?.[mode] ?? {}
   const meta = PROVIDERS[mode]
+
+  const auto = config.autoChat ?? {}
+  const patchAuto = (patch) => onUpdate({ autoChat: { ...auto, ...patch } })
 
   const patchAccount = (patch) =>
     onUpdate({ providers: { [mode]: { ...(config.providers?.[mode] ?? {}), ...patch } } })
@@ -167,6 +170,81 @@ export default function SettingsPanel({ config, onUpdate, onReset, onClose }) {
             给非当前模式的引擎填 Key 时，先把上面的 AI 模式切到那一项填好保存，再切回来——各家的 Key
             是分开存的，互不覆盖。
           </p>
+        </fieldset>
+
+        <fieldset className="field-group">
+          <legend>住客自动闲聊</legend>
+          <div className="toggle-row">
+            <div>
+              <strong>让他们自己聊</strong>
+              <p className="field-hint">页面开着时，按下面的节奏自动开一段对话；关掉页面就不会再调用。</p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={auto.enabled !== false}
+              className={`switch ${auto.enabled !== false ? 'is-on' : ''}`}
+              onClick={() => patchAuto({ enabled: auto.enabled === false })}
+              aria-label="切换自动闲聊"
+            >
+              <span className="switch-knob" />
+            </button>
+          </div>
+
+          <div className="field">
+            <label htmlFor="auto-per-hour">每小时最多聊几段（{auto.conversationsPerHour ?? 3} 段）</label>
+            <input
+              id="auto-per-hour"
+              type="range"
+              min="1"
+              max="6"
+              step="1"
+              value={auto.conversationsPerHour ?? 3}
+              onChange={(event) => patchAuto({ conversationsPerHour: Number(event.target.value) })}
+            />
+          </div>
+
+          <div className="field">
+            <label htmlFor="auto-turns">每段几句（{auto.turns ?? 2} 句）</label>
+            <input
+              id="auto-turns"
+              type="range"
+              min="2"
+              max="4"
+              step="1"
+              value={auto.turns ?? 2}
+              onChange={(event) => patchAuto({ turns: Number(event.target.value) })}
+            />
+          </div>
+
+          <div className="field">
+            <label htmlFor="auto-max-day">每天调用次数上限</label>
+            <input
+              id="auto-max-day"
+              type="number"
+              min="4"
+              max="200"
+              step="2"
+              value={auto.maxCallsPerDay ?? 40}
+              onChange={(event) => patchAuto({ maxCallsPerDay: Number(event.target.value) })}
+            />
+            <p className="field-hint">
+              每段对话 = 句数 × 1 次调用；到达上限当天就不再自动开口。按默认 3 段 × 2 句算，
+              一天最多约 {((auto.conversationsPerHour ?? 3) * (auto.turns ?? 2)).toFixed(0)} 次/小时，量很小。
+            </p>
+          </div>
+
+          {houseChat && (
+            <div className="auto-usage">
+              <span>
+                今日已用 {houseChat.stats.callsToday}/{houseChat.stats.maxCallsToday} 次 · 本小时{' '}
+                {houseChat.stats.convosThisHour}/{houseChat.stats.perHour} 段
+              </span>
+              <button type="button" className="mini-btn" onClick={houseChat.clearLog}>
+                清空聊天记录
+              </button>
+            </div>
+          )}
         </fieldset>
 
         <div className="settings-actions">

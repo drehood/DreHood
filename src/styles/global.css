@@ -445,6 +445,15 @@ code {
 
 /* ========================= AI 对话面板 ========================= */
 
+.house-panel {
+  position: absolute;
+  z-index: 55;
+  top: calc(78px + env(safe-area-inset-top));
+  right: calc(20px + env(safe-area-inset-right));
+  width: min(380px, 34vw);
+  max-height: min(72vh, 700px);
+}
+
 .feed-panel {
   position: absolute;
   z-index: 55;
@@ -517,6 +526,15 @@ code {
 }
 
 @media (max-width: 760px) {
+  .house-panel {
+    top: auto;
+    left: calc(12px + env(safe-area-inset-left));
+    right: calc(12px + env(safe-area-inset-right));
+    width: auto;
+    max-height: 46vh;
+    bottom: calc(104px + env(safe-area-inset-bottom));
+  }
+
   .feed-panel {
     top: auto;
     left: calc(12px + env(safe-area-inset-left));
@@ -1637,4 +1655,188 @@ code {
     animation-iteration-count: 1 !important;
     transition-duration: 0.001ms !important;
   }
+}
+
+/* ---------------------------------------------------------------- 住客聊天 / 自动闲聊 */
+.house-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: min(74vh, 720px);
+  overflow: hidden;
+}
+
+.house-list {
+  flex: 1;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-right: 4px;
+}
+
+.house-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 26px 12px;
+  text-align: center;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.house-empty-desc {
+  font-size: 11.5px;
+  line-height: 1.7;
+  color: var(--muted-dim);
+  max-width: 32ch;
+}
+
+.house-line {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.house-line.is-new {
+  margin-top: 6px;
+  padding-top: 10px;
+  border-top: 1px dashed rgba(140, 180, 255, 0.12);
+}
+
+.house-avatar {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  margin-top: 11px;
+  flex: none;
+  box-shadow: 0 0 8px rgba(255, 255, 255, 0.25);
+}
+
+.house-bubble {
+  flex: 1;
+  padding: 9px 12px;
+  border-radius: 12px;
+  background: rgba(120, 170, 255, 0.06);
+  border: 1px solid rgba(140, 180, 255, 0.12);
+}
+
+.house-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+  font-size: 11px;
+  color: var(--muted-dim);
+}
+
+.house-meta strong {
+  font-size: 12px;
+  color: var(--text);
+}
+
+.house-tag {
+  padding: 1px 5px;
+  border-radius: 6px;
+  border: 1px solid rgba(140, 180, 255, 0.24);
+  font-size: 9.5px;
+}
+
+.house-bubble p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.65;
+}
+
+.house-divider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 10px 0;
+  font-size: 10.5px;
+  color: var(--muted-dim);
+}
+
+.house-divider::before,
+.house-divider::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: rgba(140, 180, 255, 0.12);
+}
+
+.house-foot {
+  padding-top: 8px;
+  border-top: 1px solid rgba(140, 180, 255, 0.1);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.house-stats {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--muted-dim);
+}
+
+.house-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.house-actions .ghost-btn {
+  margin-top: 0;
+  flex: 1;
+  justify-content: center;
+}
+
+.toggle-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.toggle-row strong {
+  font-size: 13px;
+}
+
+.switch {
+  flex: none;
+  width: 44px;
+  height: 25px;
+  border-radius: 999px;
+  border: 1px solid rgba(140, 180, 255, 0.24);
+  background: rgba(120, 170, 255, 0.08);
+  padding: 0 3px;
+  display: flex;
+  align-items: center;
+  transition: background 0.2s ease, border-color 0.2s ease;
+}
+
+.switch.is-on {
+  background: rgba(120, 200, 160, 0.3);
+  border-color: rgba(120, 220, 170, 0.5);
+  justify-content: flex-end;
+}
+
+.switch-knob {
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.86);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+}
+
+.auto-usage {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 11px;
+  color: var(--muted-dim);
+  padding: 3px 0 0;
 }

@@ -6,12 +6,14 @@ import ChatPanel from './ui/ChatPanel.jsx'
 import ExplorePanel from './ui/ExplorePanel.jsx'
 import SettingsPanel from './ui/SettingsPanel.jsx'
 import NookFeed from './ui/NookFeed.jsx'
+import HouseChat from './ui/HouseChat.jsx'
 import DuetPanel from './ui/DuetPanel.jsx'
 import LoadingOverlay from './ui/LoadingOverlay.jsx'
 import ErrorBoundary from './ui/ErrorBoundary.jsx'
 import { AI_MODE_META, PROVIDERS } from './ai/provider.js'
 import { useAiConfig } from './ai/useAiConfig.js'
 import { useChat } from './ai/useChat.js'
+import { useHouseChat } from './ai/useHouseChat.js'
 import { DEFAULT_SPACE_ID, getSpace, SPACES } from './config/spaces.js'
 import { AGENTS } from './config/agents.js'
 
@@ -26,7 +28,7 @@ export default function App() {
   // 支持 ?panel=chat|explore|settings 直接打开面板，方便截图与调试
   const [panel, setPanel] = useState(() => {
     const p = new URLSearchParams(window.location.search).get('panel')
-    return ['chat', 'explore', 'settings', 'feed', 'duet'].includes(p) ? p : null
+    return ['chat', 'explore', 'settings', 'feed', 'duet', 'house'].includes(p) ? p : null
   })
   const [toast, setToast] = useState(null)
   const [resetToken, setResetToken] = useState(0)
@@ -39,6 +41,7 @@ export default function App() {
 
   const { config, update, reset, provider } = useAiConfig()
   const chat = useChat(provider)
+  const houseChat = useHouseChat({ provider, config })
 
   const space = getSpace(spaceId)
   const mode = AI_MODE_META[config.mode] ?? AI_MODE_META.demo
@@ -169,6 +172,10 @@ export default function App() {
 
       {panel === 'feed' && space.scene === 'room' && <NookFeed onClose={() => setPanel(null)} />}
 
+      {panel === 'house' && space.scene === 'room' && (
+        <HouseChat houseChat={houseChat} onClose={() => setPanel(null)} />
+      )}
+
       {panel === 'duet' && space.scene === 'room' && (
         <DuetPanel
           provider={provider}
@@ -190,6 +197,7 @@ export default function App() {
       {panel === 'settings' && (
         <SettingsPanel
           config={config}
+          houseChat={houseChat}
           onUpdate={update}
           onReset={() => {
             reset()

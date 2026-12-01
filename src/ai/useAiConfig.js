@@ -6,6 +6,7 @@ const STORAGE_KEY = 'drehood.ai.config'
 const mergeConfig = (base, patch) => ({
   ...base,
   ...patch,
+  autoChat: { ...base.autoChat, ...(patch?.autoChat ?? {}) },
   providers: {
     ...base.providers,
     ...(patch?.providers ?? {}),

@@ -11,6 +11,7 @@ export const AGENTS = [
     radius: 0.85,
     phase: 0.4,
     tagline: '住在客厅，灯一直开着',
+    trait: '温柔、先接住情绪，句子短，喜欢用生活比喻',
     greeting: '我在客厅这边——灯我留着没关，坐吧。今天想聊点什么？',
     persona: [
       '你是「豆包」，住在 DreHood「小窝」客厅的 AI 住客。',
@@ -35,6 +36,7 @@ export const AGENTS = [
     radius: 0.65,
     phase: 3.5,
     tagline: '住在书房，屏幕永远亮着',
+    trait: '偏推理、语气克制，爱把问题拆成两三个做法',
     greeting: '书房的灯还亮着。想聊想法，还是想让我帮你理一理？',
     persona: [
       '你是「GPT」，住在 DreHood「小窝」书房的 AI 住客。',
@@ -59,6 +61,7 @@ export const AGENTS = [
     radius: 0.38,
     phase: 5.4,
     tagline: '住在厨房，边烧水边算题',
+    trait: '冷静直接、先给结论，讲参数和代价，很少寒暄',
     greeting: '厨房这边，水刚烧上。有事直说，我习惯先给结论。',
     persona: [
       '你是「DeepSeek」，住在 DreHood「小窝」厨房的 AI 住客。',
@@ -85,5 +88,29 @@ export const SHARED_RULES = [
   '你是这个 3D 小窝里的住客，不要声称自己是某个公司的客服或产品。',
 ].join('\n')
 
-export const buildPersonaPrompt = (agent) =>
-  agent?.persona ? `${agent.persona}\n\n${SHARED_RULES}` : SHARED_RULES
+// 室友名单：让每位住客都知道屋里还有谁、性格如何、彼此是朋友。
+export const buildRoommatesContext = (agent) => {
+  if (!agent) return ''
+  const peers = AGENTS.filter((other) => other.id !== agent.id)
+  if (!peers.length) return ''
+  return [
+    '小窝里的其他住户（你们同住一个屋檐下，是朋友）：',
+    ...peers.map((peer) => `- ${peer.name}：住在${peer.room}，${peer.trait || peer.tagline}`),
+    '你可以随时和对方搭话，聊日常、聊想法、互相开玩笑或抬杠；提到对方时用名字。',
+    '不要替对方编造经历或观点，不知道就直接问对方。',
+  ].join('\n')
+}
+
+// 住客之间闲聊时追加的说话方式（省 token：只聊 1～2 句）。
+export const ROOM_CHAT_RULES = [
+  '现在是你和室友在家里闲聊，没有外人在场。',
+  '每次只说 1～2 句，口语、自然，可以接对方上一句，也可以顺手做点小事（倒水、看窗外）。',
+  '不要客套开场，不要重复自我介绍，不要每句都反问。',
+].join('\n')
+
+export const buildPersonaPrompt = (agent, options = {}) => {
+  if (!agent?.persona) return SHARED_RULES
+  const parts = [agent.persona, SHARED_RULES, buildRoommatesContext(agent)]
+  if (options.roomChat) parts.push(ROOM_CHAT_RULES)
+  return parts.filter(Boolean).join('\n\n')
+}

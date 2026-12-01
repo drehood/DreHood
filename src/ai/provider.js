@@ -85,6 +85,13 @@ export const DEFAULT_CONFIG = {
     },
   },
   temperature: 0.7,
+  // 住客自动闲聊：控制花多少 token。只在本页开着时才会发生。
+  autoChat: {
+    enabled: true,
+    conversationsPerHour: 3, // 每小时最多开几段对话
+    turns: 2, // 每段几句（2 = 一问一答）
+    maxCallsPerDay: 40, // 每天最多调用几次（硬上限）
+  },
   systemPrompt:
     '你是 DreHood（3D AI World）世界里的 AI 引导者。你说话简洁、有画面感，会围绕这个 3D 虚拟世界给出具体、可执行的建议。不要编造世界中没有的功能。',
 }
@@ -115,7 +122,7 @@ function createRemoteProvider(config) {
     id: mode,
     label: PROVIDERS[mode].label,
     isDemo: false,
-    async send({ messages, systemPrompt, agent }) {
+    async send({ messages, systemPrompt, agent, ...options }) {
       // 住客可以各自绑定引擎：Lumi/Moss 走豆包，Echo/Nova 走 GPT
       const engine = resolveEngine(config, agent)
       const meta = PROVIDERS[engine]
@@ -133,7 +140,9 @@ function createRemoteProvider(config) {
       const controller = new AbortController()
       const timer = setTimeout(() => controller.abort(), 45000)
 
-      const system = agent ? buildPersonaPrompt(agent) : systemPrompt || config.systemPrompt
+      const system = agent
+        ? buildPersonaPrompt(agent, { roomChat: Boolean(options?.roomChat) })
+        : systemPrompt || config.systemPrompt
 
       try {
         const res = await fetch(`${baseUrl}/chat/completions`, {
