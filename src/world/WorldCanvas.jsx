@@ -66,7 +66,17 @@ function CameraRig({ space, resetToken }) {
  * 全屏 3D 世界。
  * 像素比压到 1.75、粒子数量克制，都是为了在 iPad 上稳定帧率。
  */
-export default function WorldCanvas({ space, onActivate, onReady, resetToken = 0 }) {
+// 按真实时间调灯：白天窗外亮、屋里的灯只做点缀；入夜后主光压下去，暖灯挑起来当照明
+const LIGHT_BY_PHASE = {
+  day: { ambient: 0.9, dir: 1.6, warmA: 5.5, warmB: 4.2, cool: 0.05 },
+  dawn: { ambient: 0.55, dir: 0.9, warmA: 7.5, warmB: 6.2, cool: 0.12 },
+  dusk: { ambient: 0.5, dir: 0.7, warmA: 8.5, warmB: 7.2, cool: 0.16 },
+  evening: { ambient: 0.34, dir: 0.35, warmA: 9.6, warmB: 8.4, cool: 0.2 },
+  night: { ambient: 0.26, dir: 0.22, warmA: 10, warmB: 8.8, cool: 0.24 },
+}
+
+export default function WorldCanvas({ space, onActivate, onReady, resetToken = 0, phase = 'day' }) {
+  const light = LIGHT_BY_PHASE[phase] ?? LIGHT_BY_PHASE.day
   const controls = useRef(null)
   const cfg = space.camera
   const isRoom = space.scene === 'room'
@@ -92,11 +102,11 @@ export default function WorldCanvas({ space, onActivate, onReady, resetToken = 0
 
       {isRoom ? (
         <Suspense fallback={null}>
-          <ambientLight intensity={0.85} color="#a9bde0" />
-          <hemisphereLight args={['#3d5386', '#39452c', 1.1]} />
-          <directionalLight position={[-7, 9, -6]} intensity={1.5} color="#b9d0ff" />
-          <pointLight position={[-2.2, 1.05, 1.9]} intensity={6} distance={5.2} decay={2} color="#ffb066" />
-          <pointLight position={[-2.7, 1.1, -2.4]} intensity={4.6} distance={4.6} decay={2} color="#ffd9a8" />
+          <ambientLight intensity={light.ambient} color="#a9bde0" />
+          <hemisphereLight args={['#3d5386', '#39452c', 1.1 - light.cool * 2]} />
+          <directionalLight position={[-7, 9, -6]} intensity={light.dir} color="#b9d0ff" />
+          <pointLight position={[-2.2, 1.05, 1.9]} intensity={light.warmA} distance={5.2} decay={2} color="#ffb066" />
+          <pointLight position={[-2.7, 1.1, -2.4]} intensity={light.warmB} distance={4.6} decay={2} color="#ffd9a8" />
           <NookingScene onActivate={onActivate} />
         </Suspense>
       ) : (

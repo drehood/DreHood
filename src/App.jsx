@@ -16,6 +16,7 @@ import { useAiConfig } from './ai/useAiConfig.js'
 import { useChat } from './ai/useChat.js'
 import { useHouseChat } from './ai/useHouseChat.js'
 import { usePresence } from './ai/usePresence.js'
+import { useAmbient } from './ai/useAmbient.js'
 import { DEFAULT_SPACE_ID, getSpace, SPACES } from './config/spaces.js'
 import { AGENTS } from './config/agents.js'
 
@@ -50,8 +51,10 @@ export default function App() {
 
   const space = getSpace(spaceId)
   const presence = usePresence({ enabled: space.scene === 'room', selfName: readGuestName() })
+  // 真实时间 + 窗外天气：喂给住客，也用来决定屋里开不开灯
+  const ambient = useAmbient({ enabled: space.scene === 'room' })
   // 把"此刻在线"喂给住客，主人问"谁进来了"时他们才知道
-  const houseChat = useHouseChat({ provider, config, online: presence.peers })
+  const houseChat = useHouseChat({ provider, config, online: presence.peers, ambient })
 
   const mode = AI_MODE_META[config.mode] ?? AI_MODE_META.demo
   const isSheet = panel === 'settings'
@@ -187,6 +190,7 @@ export default function App() {
         <ErrorBoundary onError={() => setBooted(true)}>
           <WorldCanvas
             space={space}
+            phase={ambient.phase.key}
             resetToken={resetToken}
             onActivate={activateScene}
             onReady={() => setBooted(true)}
@@ -196,6 +200,7 @@ export default function App() {
       </div>
 
       <TopBar
+        ambient={ambient}
         modeLabel={mode.label}
         modeHint={mode.hint}
         isDemo={config.mode === 'demo'}

@@ -1,6 +1,10 @@
 import { Radio } from 'lucide-react'
 
-export default function TopBar({ modeLabel, modeHint, isDemo, onOpenSettings }) {
+export default function TopBar({ modeLabel, modeHint, isDemo, onOpenSettings, ambient }) {
+  const clock = ambient?.now
+    ? `${String(ambient.now.getHours()).padStart(2, '0')}:${String(ambient.now.getMinutes()).padStart(2, '0')}`
+    : ''
+  const outside = ambient?.weatherText || ''
   return (
     <header className="topbar">
       <div className="brand">
@@ -14,6 +18,12 @@ export default function TopBar({ modeLabel, modeHint, isDemo, onOpenSettings }) 
       </div>
 
       <div className="topbar-actions">
+        {clock && (
+          <span className="status-hint" aria-label="当前时间与天气">
+            {clock}
+            {outside ? ` · ${ambient.place?.name || ''}${outside}` : ''}
+          </span>
+        )}
         <button
           type="button"
           className={`status-pill ${isDemo ? 'is-demo' : 'is-live'}`}

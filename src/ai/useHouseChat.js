@@ -4,6 +4,7 @@ import { providerReady } from './provider.js'
 import { identity, isOwner } from './owner.js'
 import { fetchEvents, publishEvent } from './houseSync.js'
 import { bilibiliPopular, douyinHot, lookup, topicFromText } from './webLookup.js'
+import { describeAmbient } from './useAmbient.js'
 
 const LOG_KEY = 'drehood.house.log.v1'
 const USAGE_KEY = 'drehood.house.usage.v1'
@@ -58,7 +59,7 @@ const clamp = (value, min, max, fallback) => {
   return Math.min(max, Math.max(min, Math.round(n)))
 }
 
-export function useHouseChat({ provider, config, online = [] }) {
+export function useHouseChat({ provider, config, online = [], ambient = null }) {
   const [log, setLog] = useState(() => {
     // 老记录里自己发的话没有身份标记，按当前设备身份补上，免得访客的话被当成主人说的
     const me = identity()
@@ -84,6 +85,9 @@ export function useHouseChat({ provider, config, online = [] }) {
   const pairCursor = useRef(0)
 
   // 在线名单（主人和客人都会在这里），供住客回答"谁进来了"
+  const ambientRef = useRef(ambient)
+  ambientRef.current = ambient
+
   const onlineRef = useRef(online)
   onlineRef.current = Array.isArray(online) ? online : []
 
@@ -172,6 +176,7 @@ export function useHouseChat({ provider, config, online = [] }) {
         `\n【此刻在线】正在跟你说的是${me.role === 'owner' ? '主人' : `客人「${me.name}」`}` +
         `${onlineList ? `，另外还在屋里的有：${onlineList}` : '，屋里没有别的设备在线'}。` +
         '被问「谁进来了／现在有谁」就照这份名单回答：名单上没有的人就是不在线，不要说"不知道"。' +
+        `${ambientRef.current ? `\n【此刻】${describeAmbient(ambientRef.current)}。说的内容要贴这个时间和天气（半夜就该困、下雨就该提一句）。` : ''}` +
         '\n【能力】你能上网：会有人给你抖音热榜或百科资料，被要求「去抖音看看／查一下」就直接说，别说"我打不开抖音""没法上网"这种话。',
     })
     if (recent.length === 1) {

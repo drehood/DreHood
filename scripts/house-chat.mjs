@@ -235,6 +235,28 @@ const fetchDanmaku = async (cid, keep = 18) => {
 }
 }
 
+const WMO_TEXT = { 0: '晴', 1: '大致晴朗', 2: '多云', 3: '阴', 45: '有雾', 51: '小毛毛雨', 53: '毛毛雨', 61: '小雨', 63: '中雨', 65: '大雨', 71: '小雪', 73: '中雪', 75: '大雪', 80: '阵雨', 81: '强阵雨', 95: '雷阵雨' }
+
+// 当前时间（按北京时间）+ 开封天气，让住客说的话贴着现实
+const buildAmbient = async () => {
+  const parts = new Intl.DateTimeFormat('zh-CN', {
+    timeZone: 'Asia/Shanghai',
+    month: 'numeric', day: 'numeric', weekday: 'short', hour: '2-digit', minute: '2-digit', hour12: false,
+  }).formatToParts(new Date())
+  const get = (t) => parts.find((p) => p.type === t)?.value || ''
+  const h = Number(get('hour'))
+  const label = h >= 5 && h < 7 ? '天刚亮' : h >= 7 && h < 17 ? '白天' : h >= 17 && h < 19 ? '黄昏' : h >= 19 && h < 23 ? '晚上' : '深夜'
+  let weather = ''
+  try {
+    const w = await getJson('https://drehood-proxy.netlify.app/web/weather?lat=34.7986&lon=114.3074')
+    const cur = w?.current
+    if (cur) weather = `，窗外开封${WMO_TEXT[cur.weather_code] || '天气不明'}，${Math.round(cur.temperature_2m)}℃`
+  } catch {
+    /* 天气拿不到就不提 */
+  }
+  return `现在是 ${get('month')}月${get('day')}日 ${get('weekday')} ${get('hour')}:${get('minute')}，${label}${weather}`
+}
+
 // 每三小时一轮：抖音热榜 → 查资料 → 刷 B 站
 const WIKI_TOPICS = ['南极的企鹅怎么过冬', '咖啡因为什么提神', '极光怎么形成', '深海生物怎么发光', '为什么会有四季', '竹子为什么长得快', '睡眠时大脑在做什么', '黑洞是什么', '蜜蜂怎么找回家的路', '城市里的热岛效应']
 
@@ -326,6 +348,7 @@ const main = async () => {
     console.warn(`B站缓存失败（${err.message}）`)
   }
 
+  const ambient = await buildAmbient()
   const kind = ['douyin', 'wiki', 'bili'][hour % 3]
   let via = 'douyin'
   let extraA = ''
@@ -366,7 +389,9 @@ const main = async () => {
       providerA,
       agentA,
       lines,
-      extraA || '（你在家里，刚出门转了一圈回来，随口说一句今天看到的事。）',
+      extraA
+        ? `【此刻】${ambient}。\n${extraA}`
+        : `【此刻】${ambient}。\n（你在家里，刚出门转了一圈回来，随口说一句今天看到的事。）`,
     )
     lines.push({
       id: `w-${baseAt}-0`,
@@ -384,7 +409,7 @@ const main = async () => {
       providerB,
       agentB,
       lines,
-      `【刚才】${agentA.name}刚说了上面那句，你接一句：给点你自己的看法或者追问一句，1～2 句，别复述已经说过的内容。`,
+      `【此刻】${ambient}。\n【刚才】${agentA.name}刚说了上面那句，你接一句：给点你自己的看法或者追问一句，1～2 句，别复述已经说过的内容。`,
     )
     lines.push({
       id: `w-${baseAt}-1`,

@@ -11,6 +11,8 @@ const WIKI_PAGE = 'https://zh.wikipedia.org/api/rest_v1/page/summary/'
 const DOUYIN_HOT = 'https://www.iesdouyin.com/web/api/v2/hotsearch/billboard/word/'
 // B 站热门：公开接口，不需要登录，能拿到标题、简介、UP 主、播放量
 const BILI_POPULAR = 'https://api.bilibili.com/x/web-interface/popular?ps=12&pn=1'
+// 天气：open-meteo 免 Key 公开接口，抓回当前温度/天气码/风速
+const WEATHER = 'https://api.open-meteo.com/v1/forecast'
 
 const corsHeaders = (origin, allow) => ({
   'Access-Control-Allow-Origin': allow ? origin : SITE,
@@ -74,6 +76,25 @@ export default {
           })
         } catch (err) {
           return json(502, { error: { message: `bili fetch failed: ${err}` } }, headers)
+        }
+      }
+      if (url.pathname === '/web/weather') {
+        if (!allow && origin) return json(403, { error: { message: 'origin not allowed' } }, headers)
+        const lat = Number(url.searchParams.get('lat'))
+        const lon = Number(url.searchParams.get('lon'))
+        if (!Number.isFinite(lat) || !Number.isFinite(lon)) return json(400, { error: { message: 'missing lat/lon' } }, headers)
+        const target =
+          `${WEATHER}?latitude=${lat}&longitude=${lon}` +
+          '&current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m,is_day,relative_humidity_2m&timezone=Asia%2FShanghai'
+        try {
+          const res = await fetch(target, { cf: { cacheTtl: 600, cacheEverything: true } })
+          const text = await res.text()
+          return new Response(text, {
+            status: res.status,
+            headers: { ...headers, 'content-type': 'application/json; charset=utf-8', 'cache-control': 'public, max-age=300' },
+          })
+        } catch (err) {
+          return json(502, { error: { message: `weather fetch failed: ${err}` } }, headers)
         }
       }
       if (url.pathname === '/web/search' || url.pathname === '/web/page') {
