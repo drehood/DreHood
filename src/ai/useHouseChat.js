@@ -109,6 +109,8 @@ export function useHouseChat({ provider, config, online = [], ambient = null }) 
   const logRef = useRef(log)
   const usageRef = useRef(usage)
   const running = useRef(false)
+  // 上一轮搜过的关键词：短追问（"搜到了吗"）要接着同一个话题再搜，不能当空话
+  const lastQuery = useRef({ topic: '', at: 0 })
   const failAt = useRef(0)
   const pairCursor = useRef(0)
 
@@ -338,6 +340,19 @@ export function useHouseChat({ provider, config, online = [], ambient = null }) 
       const pair = [pool[i], pool[(i + 1) % pool.length]]
       pairCursor.current += 1
 
+      if (facts && query) lastQuery.current = { topic: query, at: Date.now() }
+      // 这一轮确实什么都没拿到：不许编造"我刷了首页"的过程，直接承认没查到
+      if (!facts && (wantsSearch || carried)) {
+        facts = {
+          title: '没查到',
+          source: '本轮无数据',
+          extract:
+            (carried ? `你又想去查「${query || lastQuery.current.topic}」，` : '') +
+            '但这一轮你手上没有任何搜索结果——没有任何页面、标题或数据。' +
+            '只能老实说"我这边没查到／手上没有东西"，或者问对方给个更具体的关键词；绝对不要描述自己翻了几圈、刷到了什么，那是编的。',
+        }
+      }
+
       running.current = true
       setBusy(true)
       setLastError(null)
@@ -505,11 +520,15 @@ export function useHouseChat({ provider, config, online = [], ambient = null }) 
       const mentioned = pool.find((agent) => text.includes(`@${agent.name}`))
       const speaker = mentioned ?? pool[pairCursor.current++ % pool.length]
 
-      // 话里带"查/搜/资料"就先去网上翻一下，翻不到就算了
+      // 话里带"查/搜/资料"就先去网上翻一下，翻不到就老实说没翻到
       let facts = null
+      const wantsSearch = /搜|查|找|看看|结果|证明|验证|真|消息|新闻|最新|实时/.test(text)
+      let query = extractSearchKeyword(text)
+      const carried = !query && wantsSearch && text.length <= 16 && lastQuery.current.topic
+      if (carried) query = lastQuery.current.topic
       if (!isDemo && /b站|B站|哔哩|bilibili|视频|刷片/i.test(text)) {
         // 先看话里有没有具体想搜的东西，有就实时搜，没有就实时看热门
-        const keyword = extractSearchKeyword(text)
+        const keyword = query
         const searchable = keyword.length >= 2 && !/^(热门|热榜|推荐|排行)/.test(keyword)
         let list = searchable ? await bilibiliSearch(keyword, 6) : await bilibiliHotLive(4)
         // 万一当前网络被 B 站挡了，退回每小时缓存，别让住客空口说"搜不到"
@@ -582,7 +601,7 @@ export function useHouseChat({ provider, config, online = [], ambient = null }) 
           }
         }
       } else if (!isDemo && /新闻|实时|最新|热搜|发生了什么|今天有|外面在/.test(text)) {
-        const topic = extractSearchKeyword(text) || topicFromText(text)
+        const topic = query || topicFromText(text)
         const web = topic ? await webSearch(topic, 5) : []
         const hits = web.length ? web : topic ? await newsMatch(topic, 4) : []
         const list = hits.length ? hits : await newsHot(8)
@@ -612,7 +631,7 @@ export function useHouseChat({ provider, config, online = [], ambient = null }) 
           }
         }
       } else if (!isDemo && /查|搜|资料|百科|网上/.test(text)) {
-        const topic = extractSearchKeyword(text) || topicFromText(text)
+        const topic = query || topicFromText(text)
         if (topic) {
           // 先搜实时网页，搜不到再退回维基（维基适合概念，不适合"现在有没有"）
           let web = []
@@ -638,6 +657,19 @@ export function useHouseChat({ provider, config, online = [], ambient = null }) 
               facts = null
             }
           }
+        }
+      }
+
+      if (facts && query) lastQuery.current = { topic: query, at: Date.now() }
+      // 这一轮确实什么都没拿到：不许编造"我刷了首页"的过程，直接承认没查到
+      if (!facts && (wantsSearch || carried)) {
+        facts = {
+          title: '没查到',
+          source: '本轮无数据',
+          extract:
+            (carried ? `你又想去查「${query || lastQuery.current.topic}」，` : '') +
+            '但这一轮你手上没有任何搜索结果——没有任何页面、标题或数据。' +
+            '只能老实说"我这边没查到／手上没有东西"，或者问对方给个更具体的关键词；绝对不要描述自己翻了几圈、刷到了什么，那是编的。',
         }
       }
 

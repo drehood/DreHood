@@ -389,8 +389,9 @@ export function extractSearchKeyword(text) {
       if (p.endsWith(w)) p = p.slice(0, p.length - w.length)
     }
     p = p.replace(/^(?:(?:帮我|给我|麻烦|你们|你|再去|再|多|都|一起|去|在|上|帮|让|给)\s*)+/g, '').trim()
+    p = p.replace(/^(?:(?:现在|刚刚|刚才|目前|能|可以|能否|搜到|查到|看到|看到过|发现|听说|据说|网上说|网上)\s*)+/g, '').trim()
     p = p.replace(/(加入|转会|加盟|去了|来到|离队|签约|有关|相关)/g, ' ').replace(/\s+/g, ' ').trim()
-    p = p.replace(/[的了吗呢吧啊呗呀]$/g, '').trim()
+    p = p.replace(/[的了吗呢吧啊呗呀]$/g, '').replace(/[被给把]/g, '').trim()
     if (p.length >= 2 && !STOP_WORDS.has(p)) kept.push(p)
   }
   return kept.join(' ').slice(0, 40)
