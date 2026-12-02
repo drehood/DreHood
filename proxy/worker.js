@@ -13,6 +13,12 @@ const DOUYIN_HOT = 'https://www.iesdouyin.com/web/api/v2/hotsearch/billboard/wor
 const BILI_POPULAR = 'https://api.bilibili.com/x/web-interface/popular?ps=12&pn=1'
 // 天气：open-meteo 免 Key 公开接口，抓回当前温度/天气码/风速
 const WEATHER = 'https://api.open-meteo.com/v1/forecast'
+// 实时资讯：今日头条热榜 + 百度热搜 + 知乎热榜，用作"此刻外面在聊什么"
+const TOUTIAO_HOT = 'https://www.toutiao.com/hot-event/hot-board/?origin=toutiao_pc'
+const BAIDU_HOT = 'https://top.baidu.com/api/board?platform=wise&tab=realtime'
+const ZHIHU_HOT = 'https://api.zhihu.com/topstory/hot-lists/total?limit=12'
+// 通用网页搜索：必应 RSS 版，免 Key、返回标题+摘要+时间，适合"现在有没有这事"
+const BING_RSS = 'https://www.bing.com/search?format=rss&setlang=zh-CN&q='
 
 const corsHeaders = (origin, allow) => ({
   'Access-Control-Allow-Origin': allow ? origin : SITE,
@@ -97,6 +103,96 @@ export default {
           return json(502, { error: { message: `weather fetch failed: ${err}` } }, headers)
         }
       }
+      if (url.pathname === '/web/news') {
+        if (!allow && origin) return json(403, { error: { message: 'origin not allowed' } }, headers)
+        const items = []
+        try {
+          const res = await fetch(TOUTIAO_HOT, {
+            headers: { 'user-agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Safari/605.1.15', referer: 'https://www.toutiao.com/' },
+            cf: { cacheTtl: 120, cacheEverything: true },
+          })
+          const data = await res.json()
+          for (const row of (data?.data ?? []).slice(0, 12)) {
+            if (row?.Title) items.push({ source: '头条', title: String(row.Title), hot: Number(row.HotValue) || 0 })
+          }
+        } catch { /* 单源失败跳过 */ }
+        try {
+          const res = await fetch(BAIDU_HOT, {
+            headers: { 'user-agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Safari/605.1.15', referer: 'https://top.baidu.com/' },
+            cf: { cacheTtl: 180, cacheEverything: true },
+          })
+          const data = await res.json()
+          for (const card of (data?.data?.cards ?? [])) {
+            for (const row of (card?.content ?? []).slice(0, 10)) {
+              if (card?.component === 'hotContent' || row?.word) {
+                const title = String(row?.word || row?.query || '').trim()
+                if (title) items.push({ source: '百度', title, hot: Number(row?.hotScore) || 0 })
+              }
+            }
+          }
+        } catch { /* 单源失败跳过 */ }
+        try {
+          const res = await fetch(ZHIHU_HOT, {
+            headers: { 'user-agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Safari/605.1.15' },
+            cf: { cacheTtl: 180, cacheEverything: true },
+          })
+          const data = await res.json()
+          for (const row of (data?.data ?? []).slice(0, 10)) {
+            const title = String(row?.target?.title || '').trim()
+            if (title) items.push({ source: '知乎', title })
+          }
+        } catch { /* 单源失败跳过 */ }
+        const seen = new Set()
+        const deduped = items.filter((it) => {
+          const key = it.title.slice(0, 12)
+          if (seen.has(key)) return false
+          seen.add(key)
+          return true
+        })
+        return json(200, { at: Date.now(), items: deduped.slice(0, 24) }, headers)
+      }
+
+      if (url.pathname === '/web/webs') {
+        if (!allow && origin) return json(403, { error: { message: 'origin not allowed' } }, headers)
+        const q = String(url.searchParams.get('q') || '').trim().slice(0, 80)
+        if (!q) return json(400, { error: { message: 'missing q' } }, headers)
+        const UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15'
+        const unesc = (raw) => {
+          try {
+            return JSON.parse(`"${raw}"`)
+          } catch {
+            return String(raw || '')
+          }
+        }
+        const plain = (t) => String(t || '').replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim()
+        try {
+          const res = await fetch(`https://so.toutiao.com/search?keyword=${encodeURIComponent(q)}&pd=information`, {
+            headers: { 'user-agent': UA, 'accept-language': 'zh-CN,zh;q=0.9' },
+            cf: { cacheTtl: 300, cacheEverything: true },
+          })
+          const html = await res.text()
+          const blocks = [...html.matchAll(/"emphasized":\{([^{}]*)\}/g)].map((m) => m[1])
+          const items = []
+          const seen = new Set()
+          for (const block of blocks) {
+            const titleRaw = (block.match(/"title":"((?:[^"\\]|\\.)*)"/) || [])[1]
+            const summaryRaw = (block.match(/"summary":"((?:[^"\\]|\\.)*)"/) || [])[1]
+            const sourceRaw = (block.match(/"source":"((?:[^"\\]|\\.)*)"/) || [])[1]
+            const title = plain(unesc(titleRaw))
+            if (!title || seen.has(title)) continue
+            seen.add(title)
+            items.push({
+              title,
+              snippet: plain(unesc(summaryRaw)).slice(0, 180),
+              source: plain(unesc(sourceRaw)) || '头条搜索',
+            })
+          }
+          return json(200, { at: Date.now(), q, source: '头条搜索', items: items.slice(0, 8) }, headers)
+        } catch {
+          return json(200, { at: Date.now(), q, source: 'none', items: [] }, headers)
+        }
+      }
+
       if (url.pathname === '/web/search' || url.pathname === '/web/page') {
         if (!allow && origin) return json(403, { error: { message: 'origin not allowed' } }, headers)
         const q = String(url.searchParams.get('q') || '').slice(0, 80)

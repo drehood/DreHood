@@ -9,6 +9,10 @@ import {
   bilibiliVideo,
   bilibiliPopular,
   douyinHot,
+  newsHot,
+  newsMatch,
+  webSearch,
+  extractSearchKeyword,
   lookup,
   topicFromText,
 } from './webLookup.js'
@@ -505,18 +509,55 @@ export function useHouseChat({ provider, config, online = [], ambient = null }) 
       let facts = null
       if (!isDemo && /b站|B站|哔哩|bilibili|视频|刷片/i.test(text)) {
         // 先看话里有没有具体想搜的东西，有就实时搜，没有就实时看热门
-        const keyword = String(text)
-          .replace(/@[\s\S]*?(?=\s|$)/g, ' ')
-          .replace(/^(帮我|给我|麻烦)?(去|在)?(b站|B站|哔哩哔哩|哔哩|bilibili)/gi, ' ')
-          .replace(/(搜一下|搜搜|搜一搜|搜索|查一下|查查|看看|看一下|找一下|找找|刷一下|刷)/g, ' ')
-          .replace(/(上面|里头|里面|上|里)?(有没有|有什么|有啥|的视频|视频)/g, ' ')
-          .replace(/[？?。！!，,、]/g, ' ')
-          .trim()
-          .slice(0, 30)
+        const keyword = extractSearchKeyword(text)
         const searchable = keyword.length >= 2 && !/^(热门|热榜|推荐|排行)/.test(keyword)
-        let list = searchable ? await bilibiliSearch(keyword, 3) : await bilibiliHotLive(4)
+        let list = searchable ? await bilibiliSearch(keyword, 6) : await bilibiliHotLive(4)
         // 万一当前网络被 B 站挡了，退回每小时缓存，别让住客空口说"搜不到"
         if (!list.length) list = await bilibiliPopular(3)
+        // B 站"综合"排序经常掺无关结果（比如搜赛事 ID 跳出擎天柱剪辑），先按关键词筛一遍
+        if (searchable && list.length) {
+          const tokens = keyword.split(/[\s,，。、/|]+/).filter((t) => t.length >= 2)
+          const relevant = list.filter((v) => {
+            const hay = `${v.title} ${v.desc || ''}`.toLowerCase()
+            return tokens.some((t) => hay.includes(t.toLowerCase()))
+          })
+          if (relevant.length) list = [...relevant, ...list.filter((v) => !relevant.includes(v))]
+          else list = []
+        }
+        if (!list.length && searchable) {
+          const web = await webSearch(keyword, 5)
+          if (web.length) {
+            facts = {
+              title: `网页搜索·${web[0].title}`,
+              source: `实时网页搜索（${web[0].source || '头条搜索'}）`,
+              extract:
+                `B 站上没搜到靠谱视频，你又去搜了网页，跟「${keyword}」相关的有：` +
+                web.slice(0, 3).map((w) => `「${w.title}」${w.snippet ? `（${w.snippet.slice(0, 80)}）` : ''}`).join('；') +
+                '。这些是当下的报道和标题，别把猜测当官宣。',
+            }
+          }
+        }
+        if (!facts && !list.length && searchable) {
+          const news = await newsMatch(keyword, 4)
+          if (news.length) {
+            facts = {
+              title: `实时热榜·${news[0].title}`,
+              source: `实时热榜（${news.map((n) => n.source).join('、')}）`,
+              extract:
+                `B 站搜「${keyword}」没搜到靠谱视频，但此刻的热榜上有这几条跟关键词相关的：` +
+                news.map((n) => `「${n.title}」（${n.source}）`).join('、') +
+                '。别把二手剪辑当官宣，能确定的只有这些标题。',
+            }
+          } else {
+            facts = {
+              title: `没搜到·${keyword}`,
+              source: 'B站搜索 + 实时热榜',
+              extract:
+                `你在 B 站搜了「${keyword}」，前排全是蹭关键词的无关视频；又翻了头条、百度、知乎的实时热榜，也没有相关标题。` +
+                '也就是说此刻网上没有可靠的新消息，只能告诉对方"还没看到靠谱说法"。',
+            }
+          }
+        }
         if (list.length) {
           const pick = list[0]
           const detail = await bilibiliVideo(pick)
@@ -540,6 +581,23 @@ export function useHouseChat({ provider, config, online = [], ambient = null }) 
                 : ''),
           }
         }
+      } else if (!isDemo && /新闻|实时|最新|热搜|发生了什么|今天有|外面在/.test(text)) {
+        const topic = extractSearchKeyword(text) || topicFromText(text)
+        const web = topic ? await webSearch(topic, 5) : []
+        const hits = web.length ? web : topic ? await newsMatch(topic, 4) : []
+        const list = hits.length ? hits : await newsHot(8)
+        if (list.length) {
+          facts = {
+            title: hits.length ? `实时消息·${hits[0].title}` : '此刻实时热榜',
+            source: hits.length ? `实时搜索（${hits[0].source || '头条搜索'}）` : '头条／百度／知乎热榜',
+            extract:
+              (hits.length
+                ? `你翻了实时热搜，标题里跟「${topic}」有关的是：`
+                : '你翻了此刻的实时热榜（头条、百度、知乎三家），排在前面的有：') +
+              list.slice(0, 5).map((n) => `「${n.title}」`).join('、') +
+              '。这些都是标题，细节你并不知道；能确定的就这些，别替它编后续。',
+          }
+        }
       } else if (!isDemo && /抖音|热榜/.test(text)) {
         const words = await douyinHot(6)
         if (words.length) {
@@ -554,13 +612,31 @@ export function useHouseChat({ provider, config, online = [], ambient = null }) 
           }
         }
       } else if (!isDemo && /查|搜|资料|百科|网上/.test(text)) {
-        const topic = topicFromText(text)
+        const topic = extractSearchKeyword(text) || topicFromText(text)
         if (topic) {
+          // 先搜实时网页，搜不到再退回维基（维基适合概念，不适合"现在有没有"）
+          let web = []
           try {
-            facts = await lookup(topic)
-            if (facts) facts.source = `中文维基百科《${facts.title}》`
+            web = await webSearch(topic, 4)
           } catch {
-            facts = null
+            web = []
+          }
+          if (web.length) {
+            facts = {
+              title: web[0].title,
+              source: `实时搜索（${web[0].source || '头条搜索'}）`,
+              extract:
+                `你搜了「${topic}」，此刻网上的结果有：` +
+                web.slice(0, 3).map((w) => `「${w.title}」${w.snippet ? `— ${w.snippet.slice(0, 90)}` : ''}`).join('；') +
+                '。来源和时间都在这里，细节别自己补。',
+            }
+          } else {
+            try {
+              facts = await lookup(topic)
+              if (facts) facts.source = `中文维基百科《${facts.title}》`
+            } catch {
+              facts = null
+            }
           }
         }
       }

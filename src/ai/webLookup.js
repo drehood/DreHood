@@ -313,3 +313,85 @@ export async function bilibiliVideo(video) {
     return null
   }
 }
+
+// ---------------------------------------------------------------- 通用网页搜索（走 Worker 里的头条搜索）
+export async function webSearch(query, { limit = 5 } = {}) {
+  const q = String(query || '').trim()
+  if (!q) return []
+  try {
+    const res = await fetch(`${BASE}/webs?q=${encodeURIComponent(q)}`, { cache: 'no-store' })
+    if (!res.ok) return []
+    const data = await res.json()
+    return (data?.items ?? []).slice(0, limit).map((it) => ({
+      title: String(it.title || '').trim(),
+      snippet: String(it.snippet || '').trim(),
+      source: String(it.source || '').trim(),
+    })).filter((it) => it.title)
+  } catch {
+    return []
+  }
+}
+
+// ---------------------------------------------------------------- 实时资讯（头条/百度/知乎热榜）
+export async function newsHot(limit = 10) {
+  try {
+    const res = await fetch(`${BASE}/news`, { cache: 'no-store' })
+    if (!res.ok) return []
+    const data = await res.json()
+    return (data?.items ?? []).slice(0, limit).map((it) => ({
+      source: String(it.source || '热榜'),
+      title: String(it.title || '').trim(),
+      hot: Number(it.hot) || 0,
+    })).filter((it) => it.title)
+  } catch {
+    return []
+  }
+}
+
+// 拿热榜当"实时新闻搜索"：标题里带关键词的就算命中
+export async function newsMatch(keyword, limit = 4) {
+  const tokens = String(keyword || '')
+    .split(/[\s,，。、/|]+/)
+    .map((t) => t.trim())
+    .filter((t) => t.length >= 2)
+  if (!tokens.length) return []
+  const list = await newsHot(24)
+  const hit = list.filter((it) => tokens.some((t) => it.title.toLowerCase().includes(t.toLowerCase())))
+  return hit.slice(0, limit)
+}
+
+// 从聊天里抽出真正要搜的关键词："zmjkk加入xlg了 你们再去多看看几条视频" → "zmjkk加入xlg"
+const STOP_WORDS = new Set([
+  '帮我', '给我', '麻烦', '你们', '我们', '大家', '你', '我', '他', '她', '它',
+  '再去', '再', '多', '再来', '看看', '看一下', '看', '看下', '搜', '搜一下', '搜搜', '搜索',
+  '查', '查一下', '查查', '找', '找一下', '找找', '刷', '刷一下', '读', '读一下',
+  '有没有', '有什么', '有啥', '什么', '是不是', '真', '真的', '官宣', '消息', '新闻',
+  '实时', '最新', '一下', '几条', '几条视频', '视频', '上面', '里面', '里头', '里',
+  '现在', '今天', '刚才', '那个', '这个', '还有', '又', '是', '有', '的', '了', '吗', '呢', '吧', '啊', '呗', '呀',
+])
+
+export function extractSearchKeyword(text) {
+  const raw = String(text || '')
+    .replace(/@[\u4e00-\u9fa5A-Za-z0-9_]+/g, ' ')
+    .replace(/(b站|B站|哔哩哔哩|哔哩|bilibili|抖音|知乎|微博)/gi, ' ')
+    .replace(/[\s]+/g, ' ')
+  // 先按标点和空格切开，再逐段清掉口语词
+  const pieces = raw
+    .split(/[，。！？、,.!?；;：:\s]+/)
+    .map((t) => t.trim())
+    .filter(Boolean)
+  const kept = []
+  for (const piece of pieces) {
+    let p = piece
+    for (const w of STOP_WORDS) {
+      if (p === w) { p = '' ; break }
+      if (p.startsWith(w)) p = p.slice(w.length)
+      if (p.endsWith(w)) p = p.slice(0, p.length - w.length)
+    }
+    p = p.replace(/^(?:(?:帮我|给我|麻烦|你们|你|再去|再|多|都|一起|去|在|上|帮|让|给)\s*)+/g, '').trim()
+    p = p.replace(/(加入|转会|加盟|去了|来到|离队|签约|有关|相关)/g, ' ').replace(/\s+/g, ' ').trim()
+    p = p.replace(/[的了吗呢吧啊呗呀]$/g, '').trim()
+    if (p.length >= 2 && !STOP_WORDS.has(p)) kept.push(p)
+  }
+  return kept.join(' ').slice(0, 40)
+}
