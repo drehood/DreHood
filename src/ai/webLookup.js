@@ -238,6 +238,40 @@ export async function bilibiliHotLive(limit = 4) {
   }
 }
 
+// 弹幕：只取一部分，按时间均分抽样，避免全是"哈哈哈"
+export async function bilibiliDanmaku(cid, { limit = 8 } = {}) {
+  const id = Number(cid) || 0
+  if (!id) return []
+  const cookie = await biliCookie()
+  try {
+    const res = await fetch(`https://api.bilibili.com/x/v1/dm/list.so?oid=${id}`, {
+      headers: { ...BILI_HEADERS, ...(cookie ? { Cookie: cookie } : {}) },
+      cache: 'no-store',
+    })
+    const xml = await res.text()
+    const items = []
+    const re = /<d p="([^"]+)"[^>]*>([^<]+)<\/d>/g
+    let m
+    while ((m = re.exec(xml))) {
+      const p = m[1].split(',')
+      const time = Number(p[0]) || 0
+      const text = decodeHtml(m[2])
+      if (!text || text.length > 22) continue
+      if (/^(前|空降|打卡|哈哈|啊啊|awsl|？？？)/.test(text)) continue
+      items.push({ time, text })
+    }
+    if (!items.length) return []
+    items.sort((a, b) => a.time - b.time)
+    // 按进度均分抽样，保证不是全挤在一处
+    const out = []
+    const step = Math.max(1, Math.floor(items.length / limit))
+    for (let i = 0; i < items.length && out.length < limit; i += step) out.push(items[i])
+    return out
+  } catch {
+    return []
+  }
+}
+
 // 打开一条视频：简介 + 最热几条评论，让他有"真看了"的细节
 export async function bilibiliVideo(video) {
   const bvid = String(video?.bvid || '').trim()
@@ -254,6 +288,7 @@ export async function bilibiliVideo(video) {
     ])
     const view = await viewRes.json()
     const base = view?.code === 0 ? view.data : null
+    const cid = Number(base?.cid) || 0
     let comments = []
     if (replyRes) {
       const reply = await replyRes.json().catch(() => null)
@@ -262,7 +297,10 @@ export async function bilibiliVideo(video) {
         .filter(Boolean)
         .slice(0, 4)
     }
+    const danmaku = cid ? await bilibiliDanmaku(cid, { limit: 6 }) : []
     return {
+      cid,
+      danmaku,
       title: String(base?.title || video.title || '').trim(),
       up: String(base?.owner?.name || video.up || '').trim(),
       desc: String(base?.desc || video.desc || '').replace(/\s+/g, ' ').trim().slice(0, 200),

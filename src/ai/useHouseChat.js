@@ -532,6 +532,9 @@ export function useHouseChat({ provider, config, online = [], ambient = null }) 
               (shown.comments?.length
                 ? `热评：${shown.comments.slice(0, 3).map((c) => `「${c.slice(0, 40)}」`).join('、')}。`
                 : '') +
+              (shown.danmaku?.length
+                ? `你一打开，屏幕上飘过的弹幕有：${shown.danmaku.map((d) => `「${d.text}」`).join('、')}。`
+                : '') +
               (list.length > 1
                 ? `另外还看到：${list.slice(1, 3).map((v) => `「${v.title}」`).join('、')}。`
                 : ''),
