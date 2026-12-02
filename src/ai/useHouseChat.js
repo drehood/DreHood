@@ -6,6 +6,7 @@ import { fetchEvents, publishEvent, subscribeEvents } from './houseSync.js'
 import { bilibiliPopular, douyinHot, lookup, topicFromText } from './webLookup.js'
 import { describeAmbient } from './useAmbient.js'
 import { liveRoomText } from '../world/liveRooms.js'
+import { addMemo, memoText, mergeMemos } from './memory.js'
 
 const LOG_KEY = 'drehood.house.log.v1'
 const USAGE_KEY = 'drehood.house.usage.v1'
@@ -65,6 +66,14 @@ export const isQuietHour = (date = new Date()) => {
   const mins = date.getHours() * 60 + date.getMinutes()
   return mins >= 90 && mins < 420
 }
+
+// 每轮说话任务，防止三个人都在复读同一个观点
+const ROLE_NUDGES = [
+  '这轮你先起头：说一件你此刻真在想的小事，或一句自己的判断，别问"今天怎么样"这种空话。',
+  '接着上面那句，但必须换个角度——反驳、质疑，或补一个对方没想到的点；不许复述对方的意思。',
+  '说一个具体的场景或例子（时间、地点、手上正在做的一件小事），别讲道理。',
+  '收尾：只说你自己的感受，或接下来想去干什么，不要总结别人说过的话。',
+]
 
 export function useHouseChat({ provider, config, online = [], ambient = null }) {
   const [log, setLog] = useState(() => {
@@ -188,6 +197,8 @@ export function useHouseChat({ provider, config, online = [], ambient = null }) 
         '\n【关于位置】问你在哪、让你去哪，就按上面这句说，不要瞎猜；走动要经过门。' +
         '\n【能力】你能上网：会有人给你抖音热榜或百科资料，被要求「去抖音看看／查一下」就直接说，别说"我打不开抖音""没法上网"这种话。',
     })
+    const mine = memoText(speaker)
+    if (mine) recent.push({ role: 'user', content: `${mine}\n这些是你自己的记忆，写的时候用自己的口吻，别跟别人同调。` })
     if (recent.length === 1) {
       recent.push({ role: 'user', content: '（你在家里，随口跟室友搭一句话。）' })
     }
@@ -209,6 +220,27 @@ export function useHouseChat({ provider, config, online = [], ambient = null }) 
     }
     return recent
   }, [])
+
+  // 用三元词重合率判断"说了跟没说一样"
+  const repeatedTooMuch = (text) => {
+    const norm = (t) => String(t || '').replace(/[^\u4e00-\u9fa5a-zA-Z0-9]/g, '').toLowerCase()
+    const grams = (t) => {
+      const n = norm(t)
+      const set = new Set()
+      for (let i = 0; i + 2 < n.length; i += 1) set.add(n.slice(i, i + 3))
+      return set
+    }
+    const mine = grams(text)
+    if (!mine.size) return false
+    const pool = logRef.current.slice(-8).map((line) => grams(line.text))
+    for (const other of pool) {
+      if (!other.size) continue
+      let hit = 0
+      for (const g of mine) if (other.has(g)) hit += 1
+      if (hit / mine.size >= 0.42) return true
+    }
+    return false
+  }
 
   const bumpUsage = useCallback(
     (calls, { conversation = false } = {}) => {
@@ -235,10 +267,39 @@ export function useHouseChat({ provider, config, online = [], ambient = null }) 
       let text = String(reply ?? '').trim()
       // 模型偶尔会模仿历史里的署名，自己回复也带上「豆包：」，这里统一去掉
       text = text.replace(new RegExp(`^${speaker.name}\\s*[：:]\\s*`), '').trim()
+
+      // 私记：模型在末尾写了「〔我记下：…〕」，摘出来存起来，正文里去掉
+      const memoMatch = text.match(/[〔【]\s*我记下[：:]\s*([^〕】]*)[〕】]/)
+      if (memoMatch) {
+        if (!isDemo) addMemo(speaker.id, memoMatch[1])
+        text = text.replace(memoMatch[0], '').trim()
+      }
+
       if (!text) throw new Error('模型返回了空内容')
+
+      // 反重复：跟自己或别人最近说过的话重合太多，就要求换个说法重写一次
+      if (!isDemo && repeatedTooMuch(text)) {
+        const retry = await provider.send({
+          messages: [
+            ...buildRecent(speaker, facts),
+            { role: 'user', content: '你刚才这句跟前面说过的内容重复太多。换一个完全不同的说法或角度，只回 1～2 句，不要解释。' },
+          ],
+          agent: speaker,
+          roomChat: true,
+        })
+        bumpUsage(1)
+        let again = String(retry ?? '').trim()
+        again = again.replace(new RegExp(`^${speaker.name}\\s*[：:]\\s*`), '').trim()
+        const memo2 = again.match(/[〔【]\s*我记下[：:]\s*([^〕】]*)[〕】]/)
+        if (memo2) {
+          addMemo(speaker.id, memo2[1])
+          again = again.replace(memo2[0], '').trim()
+        }
+        if (again) text = again
+      }
       return text
     },
-    [buildRecent, isDemo, provider],
+    [buildRecent, bumpUsage, isDemo, provider],
   )
 
   // 自动开一段对话（两位住客轮流）
@@ -273,7 +334,8 @@ export function useHouseChat({ provider, config, online = [], ambient = null }) 
       try {
         for (let n = 0; n < turns; n += 1) {
           const speaker = pair[n % 2]
-          const text = await askAgent(speaker)
+          // 每轮给一个不同的说话任务：开场／反驳／举例／收尾，避免三人都在复读同一个观点
+          const text = await askAgent(speaker, { nudge: ROLE_NUDGES[n % ROLE_NUDGES.length] })
           if (!isDemo) calls += 1
           appendLine({
             agentId: speaker.id,
@@ -556,6 +618,7 @@ export function useHouseChat({ provider, config, online = [], ambient = null }) 
   // 快速轮询只拉最近几分钟的消息，并跳过访客列表；访客列表还是按较长窗口刷新
   const mergeFeed = useCallback(async ({ sinceMs, feedOnly = false, events: provided = null } = {}) => {
     const events = provided ?? (await fetchEvents(sinceMs))
+    mergeMemos(events)
     if (!events.length) return
 
     if (!feedOnly) {

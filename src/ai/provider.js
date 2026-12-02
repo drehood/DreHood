@@ -152,7 +152,8 @@ function createRemoteProvider(config) {
       const payload = JSON.stringify({
         model,
         ...(isArkEndpoint(baseUrl) ? { thinking: { type: 'disabled' } } : {}),
-        temperature: Number(config.temperature) || 0.7,
+        temperature: Number(agent?.temperature) || Number(config.temperature) || 0.7,
+        ...(agent?.topP ? { top_p: Number(agent.topP) } : {}),
         messages: [{ role: 'system', content: system }, ...messages],
       })
 
