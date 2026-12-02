@@ -112,3 +112,166 @@ export async function bilibiliPopular(limit = 4) {
     return []
   }
 }
+
+// ---------------------------------------------------------------- B 站实时（浏览器直连）
+// B 站会拦云机房 IP，但家宽/手机的出口一般能过；用浏览器自己请求就能"此刻搜一下"。
+const BILI_HEADERS = {
+  'User-Agent':
+    'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15',
+  Referer: 'https://www.bilibili.com/',
+}
+const BILI_COOKIE_KEY = 'drehood.bili.cookie.v1'
+
+const readCookie = () => {
+  try {
+    const raw = localStorage.getItem(BILI_COOKIE_KEY)
+    if (!raw) return ''
+    const { value, at } = JSON.parse(raw)
+    if (!value || Date.now() - at > 12 * 60 * 60 * 1000) return ''
+    return value
+  } catch {
+    return ''
+  }
+}
+
+// 没有 buvid 时 B 站会回 -412，先取一次指纹 cookie 再说话
+async function biliCookie() {
+  const cached = readCookie()
+  if (cached) return cached
+  try {
+    const res = await fetch('https://api.bilibili.com/x/frontend/finger/spi', { headers: BILI_HEADERS })
+    const data = await res.json()
+    const b3 = data?.data?.b_3
+    const b4 = data?.data?.b_4
+    if (!b3) return ''
+    const value = `buvid3=${b3}${b4 ? `; buvid4=${b4}` : ''}`
+    try {
+      localStorage.setItem(BILI_COOKIE_KEY, JSON.stringify({ value, at: Date.now() }))
+    } catch {
+      /* 隐私模式忽略 */
+    }
+    return value
+  } catch {
+    return ''
+  }
+}
+
+const decodeHtml = (str) =>
+  String(str || '')
+    .replace(/<em class="keyword">/g, '')
+    .replace(/<\/em>/g, '')
+    .replace(/<[^>]+>/g, '')
+    .replace(/&quot;/g, '"')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&#39;/g, "'")
+    .trim()
+
+const secToText = (sec) => {
+  const n = Number(sec) || 0
+  const m = Math.floor(n / 60)
+  return `${m}:${String(n % 60).padStart(2, '0')}`
+}
+
+const compactPlay = (n) => {
+  const v = Number(n) || 0
+  return v >= 10000 ? `${(v / 10000).toFixed(1)}万` : String(v)
+}
+
+// 按关键词实时搜视频（标题、UP 主、播放量、时长、简介）
+export async function bilibiliSearch(keyword, { limit = 3 } = {}) {
+  const q = String(keyword || '').trim()
+  if (!q) return []
+  const cookie = await biliCookie()
+  try {
+    const res = await fetch(
+      `https://api.bilibili.com/x/web-interface/search/type?search_type=video&keyword=${encodeURIComponent(
+        q,
+      )}&page=1`,
+      { headers: { ...BILI_HEADERS, ...(cookie ? { Cookie: cookie } : {}) }, cache: 'no-store' },
+    )
+    const data = await res.json()
+    if (data?.code !== 0) return []
+    const list = data?.data?.result ?? []
+    return list
+      .slice(0, limit)
+      .map((v) => ({
+        title: decodeHtml(v.title),
+        up: String(v.author || '').trim(),
+        play: compactPlay(v.play),
+        duration:
+          typeof v.duration === 'string' && v.duration.includes(':') ? v.duration : secToText(v.duration),
+        bvid: String(v.bvid || ''),
+        aid: Number(v.aid) || 0,
+        desc: decodeHtml(v.description || '').slice(0, 90),
+        tname: String(v.typename || '').trim(),
+      }))
+      .filter((v) => v.title)
+  } catch {
+    return []
+  }
+}
+
+// 实时热门（比静态缓存新；失败再退回缓存）
+export async function bilibiliHotLive(limit = 4) {
+  const cookie = await biliCookie()
+  try {
+    const res = await fetch(`https://api.bilibili.com/x/web-interface/popular?ps=${limit}&pn=1`, {
+      headers: { ...BILI_HEADERS, ...(cookie ? { Cookie: cookie } : {}) },
+      cache: 'no-store',
+    })
+    const data = await res.json()
+    if (data?.code !== 0) return []
+    return (data?.data?.list ?? []).slice(0, limit).map((v) => ({
+      title: String(v.title || '').trim(),
+      up: String(v.owner?.name || '').trim(),
+      play: compactPlay(v.stat?.view),
+      duration: secToText(v.duration),
+      bvid: String(v.bvid || ''),
+      aid: Number(v.aid) || 0,
+      desc: String(v.desc || '').replace(/\s+/g, ' ').trim().slice(0, 90),
+      tname: String(v.tname || '').trim(),
+    }))
+  } catch {
+    return []
+  }
+}
+
+// 打开一条视频：简介 + 最热几条评论，让他有"真看了"的细节
+export async function bilibiliVideo(video) {
+  const bvid = String(video?.bvid || '').trim()
+  const aid = Number(video?.aid) || 0
+  if (!bvid) return null
+  const cookie = await biliCookie()
+  const h = { ...BILI_HEADERS, ...(cookie ? { Cookie: cookie } : {}) }
+  try {
+    const [viewRes, replyRes] = await Promise.all([
+      fetch(`https://api.bilibili.com/x/web-interface/view?bvid=${bvid}`, { headers: h, cache: 'no-store' }),
+      aid
+        ? fetch(`https://api.bilibili.com/x/v2/reply?type=1&oid=${aid}&sort=2&ps=6`, { headers: h, cache: 'no-store' })
+        : null,
+    ])
+    const view = await viewRes.json()
+    const base = view?.code === 0 ? view.data : null
+    let comments = []
+    if (replyRes) {
+      const reply = await replyRes.json().catch(() => null)
+      comments = (reply?.data?.replies ?? [])
+        .map((r) => String(r?.content?.message || '').replace(/\s+/g, ' ').trim())
+        .filter(Boolean)
+        .slice(0, 4)
+    }
+    return {
+      title: String(base?.title || video.title || '').trim(),
+      up: String(base?.owner?.name || video.up || '').trim(),
+      desc: String(base?.desc || video.desc || '').replace(/\s+/g, ' ').trim().slice(0, 200),
+      play: compactPlay(base?.stat?.view ?? 0),
+      like: compactPlay(base?.stat?.like ?? 0),
+      duration: secToText(base?.duration ?? 0),
+      comments,
+    }
+  } catch {
+    return null
+  }
+}

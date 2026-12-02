@@ -3,7 +3,15 @@ import { AGENTS } from '../config/agents.js'
 import { providerReady } from './provider.js'
 import { identity, isOwner } from './owner.js'
 import { fetchEvents, publishEvent, subscribeEvents } from './houseSync.js'
-import { bilibiliPopular, douyinHot, lookup, topicFromText } from './webLookup.js'
+import {
+  bilibiliHotLive,
+  bilibiliSearch,
+  bilibiliVideo,
+  bilibiliPopular,
+  douyinHot,
+  lookup,
+  topicFromText,
+} from './webLookup.js'
 import { describeAmbient } from './useAmbient.js'
 import { liveRoomText } from '../world/liveRooms.js'
 import { addMemo, memoText, mergeMemos } from './memory.js'
@@ -496,18 +504,36 @@ export function useHouseChat({ provider, config, online = [], ambient = null }) 
       // 话里带"查/搜/资料"就先去网上翻一下，翻不到就算了
       let facts = null
       if (!isDemo && /b站|B站|哔哩|bilibili|视频|刷片/i.test(text)) {
-        const list = await bilibiliPopular(3)
+        // 先看话里有没有具体想搜的东西，有就实时搜，没有就实时看热门
+        const keyword = String(text)
+          .replace(/@[\s\S]*?(?=\s|$)/g, ' ')
+          .replace(/^(帮我|给我|麻烦)?(去|在)?(b站|B站|哔哩哔哩|哔哩|bilibili)/gi, ' ')
+          .replace(/(搜一下|搜搜|搜一搜|搜索|查一下|查查|看看|看一下|找一下|找找|刷一下|刷)/g, ' ')
+          .replace(/(上面|里头|里面|上|里)?(有没有|有什么|有啥|的视频|视频)/g, ' ')
+          .replace(/[？?。！!，,、]/g, ' ')
+          .trim()
+          .slice(0, 30)
+        const searchable = keyword.length >= 2 && !/^(热门|热榜|推荐|排行)/.test(keyword)
+        let list = searchable ? await bilibiliSearch(keyword, 3) : await bilibiliHotLive(4)
+        // 万一当前网络被 B 站挡了，退回每小时缓存，别让住客空口说"搜不到"
+        if (!list.length) list = await bilibiliPopular(3)
         if (list.length) {
-          const pick = list[Math.floor(Math.random() * Math.min(2, list.length))]
+          const pick = list[0]
+          const detail = await bilibiliVideo(pick)
+          const shown = detail || pick
           facts = {
-            title: `B站热门·${pick.title}`,
-            source: `B站热门（UP主 ${pick.up || '佚名'}，播放 ${pick.play ? `${Math.round(pick.play / 1000) / 10} 万` : '不详'}）`,
+            title: `B站·${shown.title}`,
+            source: `B站${searchable ? `搜索结果「${keyword}」` : '实时热门'}（UP主 ${shown.up || '佚名'}，播放 ${shown.play || '不详'}）`,
             extract:
-              `你刚在 B 站刷到一条视频：${pick.title}${pick.tname ? `（分区：${pick.tname}）` : ''}。` +
-              `UP 主是 ${pick.up || '佚名'}，播放量 ${pick.play || '不详'}，时长约 ${pick.duration ? `${Math.round(pick.duration / 60)} 分钟` : '不详'}。` +
-              `视频简介：${pick.desc ? pick.desc.slice(0, 120) : '（作者没写简介）'}。` +
-              (pick.danmaku?.length
-                ? `弹幕里有人在刷：${pick.danmaku.slice(0, 6).map((t) => `「${t}」`).join('、')}。`
+              `${searchable ? `你刚在 B 站搜了「${keyword}」，第一条是` : '你刚刷 B 站热门，排在最前面的一条是'}：${shown.title}` +
+              `${shown.tname ? `（分区：${shown.tname}）` : ''}。` +
+              `UP 主 ${shown.up || '佚名'}，播放 ${shown.play || '不详'}${shown.duration ? `，时长 ${shown.duration}` : ''}。` +
+              `${shown.desc ? `简介：${shown.desc.slice(0, 140)}。` : ''}` +
+              (shown.comments?.length
+                ? `热评：${shown.comments.slice(0, 3).map((c) => `「${c.slice(0, 40)}」`).join('、')}。`
+                : '') +
+              (list.length > 1
+                ? `另外还看到：${list.slice(1, 3).map((v) => `「${v.title}」`).join('、')}。`
                 : ''),
           }
         }
